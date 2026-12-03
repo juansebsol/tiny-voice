@@ -1,0 +1,26 @@
+node_modules/
+
+# Downloaded model weights (Kokoro ONNX files are ~90–330 MB)
+.cache/
+
+# Generated audio is reproducible from config/commands.json + seed, so it is not committed.
+dataset/*
+!dataset/README.md
+dataset-demo/
+
+# External background-noise recordings: check each dataset's license before committing.
+noise/*
+!noise/README.md
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Edge Impulse exports and build output
+models/**/*.zip
+firmware/**/.pio/
+firmware/**/build/
+
+*.tmp
+.DS_Store

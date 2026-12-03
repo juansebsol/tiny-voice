@@ -1,0 +1,27 @@
+{
+  "name": "tiny-voice",
+  "version": "0.1.0",
+  "description": "Ultra-lightweight offline voice command recognition for microcontrollers",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "node src/generate/index.ts",
+    "generate:demo": "node src/generate/index.ts --demo",
+    "dataset:validate": "node src/dataset/validate.ts",
+    "dataset:stats": "node src/dataset/stats.ts",
+    "dataset:upload": "node --env-file-if-exists=.env src/upload/index.ts",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "kokoro-js": "^1.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

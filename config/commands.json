@@ -1,0 +1,102 @@
+{
+  "seed": 1337,
+  "outputDir": "dataset",
+  "audio": {
+    "sampleRate": 16000,
+    "windowSeconds": 2,
+    "edgeMarginSeconds": 0.1
+  },
+  "tts": {
+    "modelId": "onnx-community/Kokoro-82M-v1.0-ONNX",
+    "dtype": "fp32",
+    "device": "cpu",
+    "variantsPerRecording": 1
+  },
+  "voices": {
+    "training": [
+      "af_heart", "af_alloy", "af_aoede", "af_bella", "af_jessica", "af_nicole", "af_nova", "af_river", "af_sky",
+      "am_adam", "am_echo", "am_eric", "am_liam", "am_michael", "am_onyx", "am_santa",
+      "bf_alice", "bf_emma",
+      "bm_daniel", "bm_lewis"
+    ],
+    "validation": ["af_kore", "am_fenrir", "bf_lily", "bm_fable"],
+    "testing": ["af_sarah", "am_puck", "bf_isabella", "bm_george"]
+  },
+  "classes": [
+    {
+      "label": "lights_on",
+      "source": "tts",
+      "samples": 500,
+      "phrases": ["Lights on.", "Lights on!", "Lights on", "Lights on?", "Lights... on."]
+    },
+    {
+      "label": "lights_off",
+      "source": "tts",
+      "samples": 500,
+      "phrases": ["Lights off.", "Lights off!", "Lights off", "Lights off?", "Lights... off."]
+    },
+    {
+      "label": "fan_on",
+      "source": "tts",
+      "samples": 500,
+      "phrases": ["Fan on.", "Fan on!", "Fan on", "Fan on?", "Fan... on."]
+    },
+    {
+      "label": "fan_off",
+      "source": "tts",
+      "samples": 500,
+      "phrases": ["Fan off.", "Fan off!", "Fan off", "Fan off?", "Fan... off."]
+    },
+    {
+      "label": "unknown",
+      "source": "tts",
+      "samples": 500,
+      "phrases": [
+        "Lights.", "Nights on.", "Flights on.", "Lights out.", "Light song.", "Lights up.", "Lights dim.",
+        "Lights of.", "Nights off.", "Light soft.", "Lice off.",
+        "Fan.", "Fun on.", "Van on.", "Fan one.", "Fine on.", "Ban on.",
+        "Fan of.", "Fun off.", "Van off.", "Fan offer.", "Fanfare.",
+        "On.", "Off.", "Turn on.", "Turn off.", "Switch it on.", "Lights and fan.", "Fan lights.", "On and off.",
+        "TV on.", "Music off.", "Heater on.", "Lamp off.", "Lock the door.", "Open the blinds.", "Play some music.", "Volume up.",
+        "Hello there.", "Good morning.", "What time is it?", "Thank you.", "Okay.", "Yes, please.", "No thanks.",
+        "Stop.", "Cancel that.", "I'm home.", "See you later.", "Where are my keys?", "Dinner is ready.",
+        "How's the weather?", "Set a timer.", "Call mom."
+      ]
+    },
+    {
+      "label": "silence",
+      "source": "noise",
+      "samples": 500
+    }
+  ],
+  "augmentation": {
+    "tempo": [0.8, 1.25],
+    "pitchSemitones": [-2, 2],
+    "speechLevelDbfs": [-35, -12],
+    "reverb": {
+      "probability": 0.5,
+      "rt60Seconds": [0.15, 0.6],
+      "wet": [0.1, 0.45]
+    },
+    "microphone": {
+      "probability": 0.8,
+      "highpassHz": [80, 250],
+      "lowpassHz": [3500, 7500],
+      "clipProbability": 0.05,
+      "clipDrive": [1.5, 4]
+    },
+    "noise": {
+      "probability": 0.8,
+      "snrDb": [5, 30],
+      "types": { "white": 1, "pink": 2, "brown": 1, "hum": 0.5, "fan": 1.5, "file": 3 },
+      "directory": "noise"
+    },
+    "noiseFloorDbfs": [-80, -55],
+    "silenceLevelDbfs": [-75, -25]
+  },
+  "demo": {
+    "outputDir": "dataset-demo",
+    "samplesPerClass": 2,
+    "voices": ["af_heart", "am_michael", "bf_emma", "bm_george"]
+  }
+}

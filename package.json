@@ -14,11 +14,20 @@
     "dataset:stats": "node src/dataset/stats.ts",
     "dataset:upload": "node --env-file-if-exists=.env src/upload/index.ts",
     "typecheck": "tsc",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "corpus:speech-commands": "node src/corpus/speech-commands.ts",
+    "corpus:mswc:plan": "node src/corpus/mswc-plan.ts",
+    "corpus:mswc": "node src/corpus/mswc.ts",
+    "encoder:train": "node --expose-gc src/encoder/train.ts",
+    "encoder:evaluate": "node --expose-gc src/encoder/evaluate.ts",
+    "corpus:kokoro-names": "node src/corpus/kokoro-names.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",
-    "kokoro-js": "^1.2.1"
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-webgpu": "^4.22.0",
+    "kokoro-js": "^1.2.1",
+    "webgpu": "^0.6.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

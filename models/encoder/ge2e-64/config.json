@@ -1,0 +1,197 @@
+{
+  "seed": 1337,
+  "mswc": {
+    "minClipsPerWord": 200,
+    "clipsPerWord": 200,
+    "maxClipsPerSpeaker": 3,
+    "minWordLength": 3,
+    "targetTrainWords": 1000,
+    "devWords": 60,
+    "testWords": 120
+  },
+  "heldOut": {
+    "why": "These words must never reach the encoder during training: they are the unseen words the few-shot evaluation enrols. All of Google Speech Commands is evaluation-only, plus invented names. Plurals and close variants (for words of 4+ letters, anything that starts with the word and adds at most 3 letters) are excluded too.",
+    "speechCommands": [
+      "backward",
+      "bed",
+      "bird",
+      "cat",
+      "dog",
+      "down",
+      "eight",
+      "five",
+      "follow",
+      "forward",
+      "four",
+      "go",
+      "happy",
+      "house",
+      "learn",
+      "left",
+      "marvin",
+      "nine",
+      "no",
+      "off",
+      "on",
+      "one",
+      "right",
+      "seven",
+      "sheila",
+      "six",
+      "stop",
+      "three",
+      "tree",
+      "two",
+      "up",
+      "visual",
+      "wow",
+      "yes",
+      "zero"
+    ],
+    "inventedNames": [
+      "jabba",
+      "dabba",
+      "zorblax",
+      "quibble",
+      "mozzarino",
+      "brontil",
+      "snorkel",
+      "fizzwick",
+      "gorptron",
+      "lumiflo",
+      "wobblet",
+      "kazoodle",
+      "tindra",
+      "vexillo",
+      "pandoro",
+      "ruxpin"
+    ]
+  },
+  "model": {
+    "stem": {
+      "filters": 64,
+      "kernel": [
+        10,
+        4
+      ],
+      "strides": [
+        2,
+        2
+      ]
+    },
+    "blocks": [
+      {
+        "filters": 64,
+        "stride": 2
+      },
+      {
+        "filters": 64,
+        "stride": 1
+      },
+      {
+        "filters": 128,
+        "stride": 2
+      },
+      {
+        "filters": 128,
+        "stride": 1
+      },
+      {
+        "filters": 128,
+        "stride": 1
+      }
+    ],
+    "embeddingDim": 64
+  },
+  "training": {
+    "loss": "ge2e",
+    "wordsPerBatch": 64,
+    "clipsPerWord": 4,
+    "epochs": 15,
+    "stepsPerEpoch": 800,
+    "learningRate": 0.002,
+    "minLearningRate": 0.00005,
+    "warmupSteps": 500,
+    "weightDecay": 0.0001,
+    "tripletMargin": 0.3,
+    "evalEverySteps": 1600,
+    "curriculumSteps": 4000
+  },
+  "augmentation": {
+    "probabilityNoise": 0.8,
+    "snrDb": [
+      5,
+      30
+    ],
+    "noiseMix": {
+      "speechCommandsNoise": 2,
+      "babble": 3,
+      "white": 0.5,
+      "pink": 1,
+      "brown": 0.5,
+      "hum": 0.5,
+      "fan": 1
+    },
+    "babbleTalkers": [
+      3,
+      7
+    ],
+    "probabilityReverb": 0.4,
+    "rt60Seconds": [
+      0.15,
+      0.8
+    ],
+    "reverbWet": [
+      0.1,
+      0.6
+    ],
+    "probabilityEq": 0.8,
+    "eqTiltDb": [
+      -8,
+      8
+    ],
+    "eqBumpDb": [
+      -6,
+      6
+    ],
+    "highpassHz": [
+      60,
+      300
+    ],
+    "lowpassHz": [
+      3500,
+      7800
+    ],
+    "tempo": [
+      0.85,
+      1.15
+    ],
+    "shiftFrames": 6,
+    "specAugment": {
+      "timeMasks": 1,
+      "maxTimeMask": 4,
+      "freqMasks": 1,
+      "maxFreqMask": 4
+    },
+    "noiseFloorDb": [
+      -90,
+      -60
+    ]
+  },
+  "evaluation": {
+    "episodes": 400,
+    "ways": 10,
+    "shots": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "queriesPerWord": 5,
+    "unknownWords": 10,
+    "targetFalseAcceptRates": [
+      0.05,
+      0.01
+    ]
+  }
+}

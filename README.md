@@ -1,82 +1,89 @@
 # tiny-voice
 
-Ultra-lightweight, offline voice-command recognition for microcontrollers. The first target is the **M5Stack Core2** (original ESP32): push-to-talk, 2-second window, 6 classes, no cloud, no extra hardware.
+**An offline, embeddable voice recognition engine with user-expandable vocabulary for resource-constrained devices.**
 
-| Class | Spoken command |
+Add a device called "Jabba-dabba", say its name five times to the device, and control it by voice. No internet, no retraining, no reflashing. The first target is the **M5Stack Core2** (original ESP32, built-in microphone and touchscreen). Home automation is the reference application.
+
+How it works: a small neural network (about 64k weights, roughly 64 KB as int8) turns any spoken word into 64 numbers, an *embedding*. Recordings of the same word land close together, and different words land far apart. Enrolling a new name means storing the average of its five embeddings. Recognising one means finding the closest stored name, and answering "unknown" when nothing is close enough. The network's weights never change on the device.
+
+| Document | What's in it |
 |---|---|
-| `lights_on` | "Lights on" |
-| `lights_off` | "Lights off" |
-| `fan_on` | "Fan on" |
-| `fan_off` | "Fan off" |
-| `unknown` | Unrelated speech and sound-alikes |
-| `silence` | Silence and background noise |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The plan: modules, key decisions with evidence, roadmap (phases 1–7), risks, prior art |
+| [docs/ENCODER.md](docs/ENCODER.md) | Phase 1, hands-on: what the encoder is, how it's trained and measured, how to reproduce every number, results |
+| [docs/TRAINING.md](docs/TRAINING.md) | The original fixed six-command classifier (Edge Impulse). Kept as a baseline. |
 
-The model is a small CNN on MFCC features. It is trained from scratch (no pretrained weights) in Edge Impulse, quantized to int8, and runs on-device as C++.
+**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Next is Phase 2: running it on the Core2.
 
-**Start here → [docs/TRAINING.md](docs/TRAINING.md)**, a hands-on course from dataset to firmware.
+## Quick start: the embedding encoder
 
-## Quick start
-
-Requires Node.js 24+ on macOS. No Python, no Docker.
+Requires Node.js 24+ on macOS (Apple Silicon recommended: training uses the GPU through WebGPU/Metal). No Python, no Docker.
 
 ```bash
 npm install
 ```
 
 ```bash
-npm run generate:demo -- --play
+npm run corpus:speech-commands
 ```
 
 ```bash
-npm run generate
+npm run corpus:mswc:plan
 ```
 
 ```bash
-npm run dataset:validate
+npm run corpus:mswc
 ```
 
 ```bash
-npm run dataset:stats
+npm run encoder:train -- --run ge2e-64
 ```
 
 ```bash
-cp .env.example .env
-```
-
-Put your Edge Impulse API key in `.env`, then:
-
-```bash
-npm run dataset:upload -- --dry-run
-```
-
-```bash
-npm run dataset:upload
+npm run encoder:evaluate -- --run ge2e-64 --baselines
 ```
 
 | Command | What it does |
 |---|---|
-| `npm run generate:demo` | A few clean and augmented samples per class into `dataset-demo/` (`-- --play` plays them) |
-| `npm run generate` | The full dataset into `dataset/`. Resumable. Options: `--limit N`, `--only a,b`, `--dry-run`, `--clean` |
-| `npm run dataset:validate` | Format, truncation, leakage and completeness checks. Exits 1 on errors |
-| `npm run dataset:stats` | Class/split/voice counts, timing, augmentation coverage |
-| `npm run dataset:upload` | Edge Impulse ingestion API, preserving splits and metadata. Resumable. Options: `--dry-run`, `--split`, `--validation-mode` |
+| `npm run corpus:speech-commands` | Google Speech Commands v2 (CC BY 4.0) → log-Mel features. **Evaluation only.** Downloads 2.4 GB, deletes it after extraction. |
+| `npm run corpus:mswc:plan` | Chooses which MSWC English archives to stream (1,000 training words plus held-out dev and test words) |
+| `npm run corpus:mswc` | Streams those archives (15.1 GB) and keeps about 460 MB of features. Resumable. |
+| `npm run corpus:kokoro-names` | Synthetic invented-name evaluation set (Kokoro), evaluation only |
+| `npm run encoder:train` | Trains the encoder on the GPU. `--quick` for a smoke test; `--set key=value` to override `config/encoder.json`. |
+| `npm run encoder:evaluate` | Few-shot evaluation on unseen words and speakers, noisy queries, int8 simulation; `--baselines` adds DTW, raw-feature and untrained baselines |
 | `npm test` / `npm run typecheck` | Unit tests (`node:test`) / TypeScript checks |
 
-## How the dataset is made
+## The fixed-vocabulary baseline (original pipeline)
 
-`config/commands.json` is the single source of truth: phrases, sample counts, voices, splits and augmentation ranges.
+The original pipeline generates a synthetic six-class dataset ("lights on/off", "fan on/off", unknown, silence) with Kokoro TTS and trains a classifier in Edge Impulse. It stays as the conventional baseline required by the evaluation plan.
 
-1. **Plan.** Every sample gets a stable id and a split *before* any audio exists. Splits are decided by **speaker**: 20 Kokoro voices for training, 4 for validation, 4 for testing, balanced by accent and gender.
-2. **Speak.** [kokoro-js](https://www.npmjs.com/package/kokoro-js) runs [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) locally. It uses all 28 American and British English voices, with randomized tempo and pitch.
-3. **Process.** The audio is trimmed and resampled from 24 kHz to 16 kHz (windowed sinc, anti-aliased), then placed at a random position in a 2 s window. Speech is never truncated.
-4. **Augment.** Room reverb, microphone band-limiting and clipping, background noise at 5–30 dB SNR (procedural, or your own recordings in `noise/`), and an electronic noise floor.
-5. **Write.** Each sample becomes a 16 kHz mono 16-bit PCM WAV, plus a line in `dataset/manifest.jsonl` recording every parameter used.
+| Command | What it does |
+|---|---|
+| `npm run generate:demo -- --play` | A few clean and augmented samples per class into `dataset-demo/` |
+| `npm run generate` | The full synthetic dataset into `dataset/`. Resumable. |
+| `npm run dataset:validate` / `dataset:stats` | Format, leakage and completeness checks / statistics |
+| `npm run dataset:upload` | Edge Impulse ingestion, preserving splits (needs `EI_API_KEY` in `.env`; see `.env.example`) |
 
-Generation is deterministic: the same seed and config give bit-identical files. It is also resumable: Ctrl+C at any point, then rerun.
+All dataset generation is seeded and reproducible.
+
+## Repository layout
+
+```
+config/encoder.json   encoder: corpora, held-out words, model, training, augmentation, evaluation
+config/commands.json  fixed-vocabulary baseline dataset
+src/features/         log-Mel front end (the spec the firmware must match)
+src/corpus/           corpus importers → compact feature stores in corpora/
+src/encoder/          model, losses, augmentation, training, evaluation, int8 simulation
+src/fewshot/          enrolment and matching (as on the device), protocols, metrics, DTW baseline
+src/generate/ …       Kokoro synthetic speech (baseline dataset, invented names)
+firmware/             Core2 push-to-talk reference sketch (becomes the engine's audio front end)
+models/encoder/<run>/ training runs: config, log, checkpoints, evaluation report
+```
 
 ## Licenses and data provenance
 
 - This repository's code is yours to license. Choose a license before publishing (Apache-2.0 is consistent with the dependencies).
-- Kokoro-82M (weights and voices) and kokoro-js are **Apache-2.0**. phonemizer.js bundles eSpeak NG (**GPL-3.0**); we install it from npm and do not redistribute it.
-- Background-noise datasets have their own licenses. See [noise/README.md](noise/README.md).
-- Check Edge Impulse's terms before redistributing models or exported libraries. See [TRAINING.md §19](docs/TRAINING.md#19-publishing-the-model-on-hugging-face).
+- **Google Speech Commands v2**: CC BY 4.0 (Warden 2018). **Multilingual Spoken Words Corpus**: CC BY 4.0 (Mazumder et al. 2021); its terms also forbid attempting to identify speakers, so only hashed speaker IDs are kept. Attribute both when publishing models or results.
+- Kokoro-82M and kokoro-js: Apache-2.0. phonemizer.js bundles eSpeak NG (GPL-3.0); we install it from npm and do not redistribute it.
+- TensorFlow.js: Apache-2.0. `webgpu` npm package: MIT, bundling Google's Dawn (BSD-3-Clause). Development tools only; nothing from them ships on the device.
+- Background-noise datasets have their own licenses; see [noise/README.md](noise/README.md).
+- Check Edge Impulse's terms before redistributing exported libraries.

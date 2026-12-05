@@ -57,7 +57,10 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | `firmware/test/host_test.cpp` + `golden_data.h` | The host test and its TypeScript-generated expected outputs |
 | `firmware/platformio.ini` | Build settings (note `-ffp-contract=off`, explained below) |
 | `src/device/engine.ts` | The reference engine in TypeScript (exact device arithmetic) |
-| `src/device/export.ts` | Builds the int8 model, measures it, writes the C++ files |
+| `src/device/export.ts` | Builds the int8 model, measures it, writes the C++ files and `models/encoder/<run>/device/model.json` |
+| `src/device/model-file.ts` | Saves and loads that model.json (the int8 model for tools on the Mac) |
+| `src/device/pipeline.ts` | The Core2 app's audio steps in TypeScript: 1.5 s recording → loudest 1 s → features → embedding |
+| `src/playground/` | `npm run playground`: try the engine with your own voice in the browser |
 | `src/device/record.ts` | Records a test set through the Core2's microphone |
 
 **`-ffp-contract=off`.** Compilers like to merge `a * b + c` into one fused instruction, which rounds once instead of twice. That is slightly *more* accurate, but different from TypeScript, and the encoder must match bit for bit. The flag turns the fusion off; on the ESP32 it costs nothing measurable.
@@ -77,6 +80,21 @@ npm run device:test
 ```
 
 Expected: every encoder case `identical`, front-end differences of at most 1 step on under 1% of values, and `0 failed`.
+
+### Try it with your own voice
+
+```bash
+npm run playground
+```
+
+Open http://localhost:5180 in Chrome or Safari (the Claude app's built-in browser blocks the microphone) and allow the microphone. Teach it a few names with 5 takes each, then press **Listen** (or Space) and say one. The page draws every stage: the 1.5 s recording with the 1 s window it keeps, the log-Mel picture, the 64-number fingerprint, and each word's score against the threshold. **Test yourself** prompts your words in random order, plus words you haven't taught it, and keeps score. Move the sliders to see the trade-off between false accepts and "Not sure".
+
+What runs is the Core2 app's pipeline (src/device/pipeline.ts) with the int8 model from `models/encoder/ge2e-64/device/model.json`. `device:export` writes that file from the same numbers as the C++, and the 16 golden encoder cases are bit-identical through it. Two things differ from the Core2:
+
+- **The microphone.** It's your Mac's, with the browser's echo cancellation, noise suppression and automatic gain turned off.
+- **The front end** runs in float64 instead of float32: at most one 0.5 dB step on under 1% of values.
+
+Audio is processed in memory and never saved; taught words are stored as fingerprints in `.playground/vocabulary.json` (git-ignored).
 
 ## 4. Flash the Core2
 

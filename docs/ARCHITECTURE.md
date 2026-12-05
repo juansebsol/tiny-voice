@@ -263,6 +263,7 @@ Each phase ends with a measurable check. **Nothing advances on an estimate.**
 - [x] Core2 app: enrol (5 takes, consistency check, confusable-name warning), listen, manage, flash persistence, JSON events, `bench` / `mem` / `rec` serial commands
 - [x] Firmware builds: 666 KB flash, 75 KB static RAM
 - [x] Core2-microphone recorder (`npm run device:record`)
+- [x] Mac playground (`npm run playground`): teach and test words with your own voice in the browser, running the Core2 pipeline and the exact int8 engine; shows every stage and has a self-test
 - [ ] Flash the Core2 and measure latency, RAM and PSRAM on the device
 - [ ] Jabba-dabba demo; enrolments survive a power cycle
 - [ ] Record a Core2-microphone test set and evaluate it with the exact engine

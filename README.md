@@ -15,6 +15,20 @@ How it works: a small neural network (about 64k weights, roughly 64 KB as int8) 
 
 **Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Phase 2 (on the Core2) is built and verified on the Mac: the C++ int8 engine matches TypeScript bit for bit, and the firmware builds. On-device measurements are next ([docs/DEVICE.md](docs/DEVICE.md)).
 
+## Try it with your own voice
+
+The trained model is in the repository (`models/encoder/ge2e-64/device/model.json`), so this needs no training and no datasets:
+
+```bash
+npm install
+```
+
+```bash
+npm run playground
+```
+
+Open http://localhost:5180 in Chrome or Safari and allow the microphone. Teach it a word with 5 recordings, then say it. The page shows each step: the sound, the spectrogram the model sees, the 64-number fingerprint and the comparison. "Test yourself" scores it on your voice. It runs the same int8 arithmetic as the Core2. Audio is never saved; taught words are kept as fingerprints in `.playground/` (git-ignored).
+
 ## Quick start: the embedding encoder
 
 Requires Node.js 24+ on macOS (Apple Silicon recommended: training uses the GPU through WebGPU/Metal). No Python, no Docker.
@@ -55,6 +69,7 @@ npm run encoder:evaluate -- --run ge2e-64 --baselines
 | `npm run device:export` | Builds the int8 model, measures exact device accuracy, writes the C++ model sources and golden test vectors |
 | `npm run device:test` | Compiles the C++ engine on the Mac and checks it bit for bit against TypeScript |
 | `npm run device:record` | Records a test set through the Core2 microphone over USB (git-ignored: it is your voice) |
+| `npm run playground` | Local web page: teach and test words with your own voice, using the device engine (see above) |
 | `npm test` / `npm run typecheck` | Unit tests (`node:test`) / TypeScript checks |
 
 ## The fixed-vocabulary baseline (original pipeline)
@@ -80,7 +95,8 @@ src/corpus/           corpus importers → compact feature stores in corpora/
 src/encoder/          model, losses, augmentation, training, evaluation, int8 simulation
 src/fewshot/          enrolment and matching (as on the device), protocols, metrics, DTW baseline
 src/generate/ …       Kokoro synthetic speech (baseline dataset, invented names)
-src/device/           exact int8 device engine (TypeScript), model export, host-test runner, Core2 recorder
+src/device/           exact int8 device engine (TypeScript), Core2 audio pipeline, model export, host-test runner, Core2 recorder
+src/playground/       npm run playground: local server + web page to try the engine with your voice
 firmware/             PlatformIO project: Core2 app, portable C++ engine (lib/tiny_voice), host test
 models/encoder/<run>/ training runs: config, log, checkpoints, evaluation report
 ```

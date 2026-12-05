@@ -1,6 +1,6 @@
 # Device export: ge2e-64
 
-Checkpoint `best` (step 11200). Generated 2026-12-05T04:08:37.692Z. The "device" numbers come from the exact integer arithmetic the ESP32 runs (src/device/engine.ts), not a simulation.
+Checkpoint `best` (step 11200). Generated 2026-12-05T05:22:07.633Z. The "device" numbers come from the exact integer arithmetic the ESP32 runs (src/device/engine.ts), not a simulation.
 
 - Weights: 72,640 bytes (int8 weights, int32 biases, float32 multipliers; float32 head scales and bias).
 - Activation buffers: 2 × 32,000 bytes (int8, ping-pong).

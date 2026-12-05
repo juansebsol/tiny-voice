@@ -18,6 +18,9 @@ models/encoder/*/checkpoints/
 # Voice recordings made with the Core2 (personal data: never commit without consent).
 recordings/
 
+# Words taught in the playground (names and fingerprints derived from your voice; no audio).
+.playground/
+
 # External background-noise recordings: check each dataset's license before committing.
 noise/*
 !noise/README.md

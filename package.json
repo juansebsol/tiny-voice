@@ -25,7 +25,8 @@
     "encoder:comparisons": "node src/encoder/run-comparisons.ts",
     "device:export": "node --expose-gc src/device/export.ts",
     "device:test": "node src/device/host-test.ts",
-    "device:record": "node src/device/record.ts"
+    "device:record": "node src/device/record.ts",
+    "playground": "node src/playground/server.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

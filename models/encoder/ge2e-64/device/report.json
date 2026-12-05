@@ -2,7 +2,7 @@
  "run": "ge2e-64",
  "checkpoint": "best",
  "step": 11200,
- "created": "2026-12-05T04:08:37.692Z",
+ "created": "2026-12-05T05:22:07.633Z",
  "footprint": {
   "weightBytes": 72640,
   "activationBytes": 64000,

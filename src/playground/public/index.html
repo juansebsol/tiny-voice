@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tiny-voice playground</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>tiny-voice playground</h1>
+        <p class="sub">Teach it a word with 5 recordings, then say it. Runs the Core2's int8 maths on your Mac, offline.</p>
+      </div>
+    </div>
+    <div class="model-chip" id="modelChip">loading model…</div>
+  </header>
+
+  <details class="explainer" id="explainer" open>
+    <summary>How this works, in one minute</summary>
+    <ol>
+      <li><b>The model was trained once, on strangers.</b> About 2,000 words spoken by thousands of people (public datasets). It learned one skill: turn any 1&nbsp;second of sound into <b>64 numbers</b>, so that the same word gives similar numbers, even for words it has never heard. It has never heard your voice or your words.</li>
+      <li><b>Teaching a word is not training.</b> You say it 5 times; the 5 sets of 64 numbers are averaged into one "fingerprint". The neural network itself doesn't change at all.</li>
+      <li><b>Recognising is comparing.</b> What you say becomes 64 numbers too, and is compared with every fingerprint. The score is cosine similarity: 1.0 means the same direction, 0 means unrelated.</li>
+      <li><b>It refuses to guess.</b> It answers only if the best score clears the <i>threshold</i> and beats the runner-up by the <i>margin</i>. Otherwise: "Not sure".</li>
+      <li><b>Same maths as the Core2.</b> The int8 model here is checked bit for bit against the C++ that runs on the device. Only the microphone differs.</li>
+    </ol>
+  </details>
+
+  <div class="mic-bar" id="micBar">
+    <button class="btn primary" id="micButton">Turn on the microphone</button>
+    <div class="meter" aria-hidden="true"><div class="meter-fill" id="meterFill"></div></div>
+    <span class="mic-note" id="micNote">Your audio stays on this computer: it is processed in memory and never saved.</span>
+  </div>
+
+  <main class="grid">
+    <section class="col">
+      <div class="card" id="wordsCard">
+        <div class="card-head">
+          <h2>Your words</h2>
+          <button class="btn small" id="newWordButton">+ Teach a word</button>
+        </div>
+        <ul class="words" id="wordList"></ul>
+      </div>
+
+      <div class="card enrol" id="enrolCard" hidden>
+        <div class="card-head">
+          <h2>Teach a word</h2>
+          <button class="btn small ghost" id="cancelEnrol">Cancel</button>
+        </div>
+        <label class="field">
+          <span>Name</span>
+          <input id="wordName" maxlength="32" placeholder="e.g. Jabba-dabba" autocomplete="off">
+        </label>
+        <p class="hint">Say the word normally, the way you'll use it, once per take. Each take records 1.5&nbsp;s after you press.</p>
+        <div class="takes" id="takes"></div>
+        <div class="enrol-status" id="enrolStatus"></div>
+        <div class="row">
+          <button class="btn primary" id="takeButton">Record take 1 of 5 <kbd>Space</kbd></button>
+          <button class="btn" id="saveWord" disabled>Save word</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Decision rule</h2><button class="btn small ghost" id="resetRule">Core2 defaults</button></div>
+        <label class="slider">
+          <span>Threshold <output id="thresholdOut"></output></span>
+          <input type="range" id="threshold" min="0.5" max="0.98" step="0.005">
+          <small>How similar to a fingerprint a recording must be. Higher means fewer false accepts and more "Not sure".</small>
+        </label>
+        <label class="slider">
+          <span>Margin <output id="marginOut"></output></span>
+          <input type="range" id="margin" min="0" max="0.25" step="0.005">
+          <small>How far ahead of the second-best word the winner must be, so similar names don't get mixed up.</small>
+        </label>
+      </div>
+
+      <div class="card" id="quizCard">
+        <div class="card-head"><h2>Test yourself</h2><button class="btn small" id="quizButton">Start a 20-prompt test</button></div>
+        <p class="hint" id="quizIntro">It asks you to say your words in random order, plus a few words you haven't taught it (it should answer "Not sure" to those). Your score updates live if you move the sliders.</p>
+        <div class="quiz" id="quiz" hidden>
+          <div class="prompt" id="quizPrompt"></div>
+          <div class="tally" id="quizTally"></div>
+          <ol class="trials" id="quizTrials" reversed></ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="col engine">
+      <div class="listen-card card">
+        <button class="listen" id="listenButton" disabled>
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" class="ring-bg"/><circle cx="60" cy="60" r="54" class="ring-fg" id="ringFg"/></svg>
+          <span class="listen-label" id="listenLabel">Listen</span>
+          <span class="listen-key"><kbd>Space</kbd></span>
+        </button>
+        <div class="verdict" id="verdict">
+          <div class="verdict-main" id="verdictMain">Turn on the microphone to start</div>
+          <div class="verdict-why" id="verdictWhy">Then teach it a word on the left, press Listen and say it.</div>
+        </div>
+      </div>
+
+      <div class="card stage">
+        <div class="stage-head"><span class="num">1</span><h3>The sound</h3><span class="stage-note" id="waveNote"></span></div>
+        <canvas id="wave" height="90"></canvas>
+        <p class="stage-text">1.5 seconds are recorded. Like the Core2, it keeps the loudest 1 second (highlighted), so you can start talking a little late.</p>
+      </div>
+
+      <div class="card stage">
+        <div class="stage-head"><span class="num">2</span><h3>What the model sees</h3><span class="stage-note">49 time steps × 40 pitch bands</span></div>
+        <canvas id="spec" width="49" height="40" class="pixel"></canvas>
+        <p class="stage-text">A log-Mel spectrogram: time runs left to right, low pitches at the bottom, brighter means louder. That's 1,960 numbers, and it's all the model ever gets.</p>
+      </div>
+
+      <div class="card stage">
+        <div class="stage-head"><span class="num">3</span><h3>The fingerprint</h3><span class="stage-note" id="embNote">64 numbers</span></div>
+        <canvas id="emb" height="90"></canvas>
+        <p class="stage-text">The int8 neural network (11 layers, 72.6&nbsp;KB) squeezes the picture into 64 numbers. Say the same word twice and these bars look alike; say a different word and they don't.</p>
+      </div>
+
+      <div class="card stage">
+        <div class="stage-head"><span class="num">4</span><h3>The comparison</h3><span class="stage-note" id="ruleNote"></span></div>
+        <div class="scores" id="scores"><p class="empty">Each word you've taught gets a similarity score here.</p></div>
+        <p class="stage-text">The fingerprint is compared with each word's fingerprint (the dashed line is the threshold). The best word wins only if it's past the line and clearly ahead of the next one.</p>
+      </div>
+
+      <p class="timing" id="timing"></p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span id="storeNote"></span>
+    <span>Same arithmetic as the Core2 (src/device/engine.ts), checked bit for bit against the C++.</span>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

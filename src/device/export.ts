@@ -15,7 +15,8 @@
  *      tv_frontend_tables.cpp Hann window, Mel filters, FFT twiddles
  *    and golden test vectors for the host test, firmware/test/golden_data.h
  *    (audio → expected features; features → expected embedding, bit for bit).
- * 5. Write models/encoder/<run>/device/report.{json,md}.
+ * 5. Write models/encoder/<run>/device/report.{json,md}, and model.json: the same
+ *    int8 model for tools on the Mac (src/device/model-file.ts, npm run playground).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -30,6 +31,7 @@ import { embedClips } from "../encoder/embed-clips.ts";
 import { initTf } from "../encoder/gpu.ts";
 import { calibrate, foldBatchNorm } from "../encoder/quantize.ts";
 import { buildDeviceModel, deviceFootprint, runDeviceModel, type DeviceModel } from "./engine.ts";
+import { deviceModelPath, saveDeviceModel } from "./model-file.ts";
 
 const { values, config } = parseEncoderArgs({ checkpoint: { type: "string" } });
 const runName = (values.run as string | undefined) ?? "ge2e-64";
@@ -306,6 +308,8 @@ const report = {
   defaultRule: { threshold: defaultThreshold, margin: DEFAULT_MARGIN, calibratedOn: "SC dev speakers, same-speaker 3-shot, 5% FAR", dev: devAtDefault, sameSpeakerTest5Shot: testAtDefault },
 };
 writeFileSync(path.join(deviceDir, "report.json"), JSON.stringify(report, null, 1));
+// The firmware stores the rule as float32 constants; keep the identical values.
+saveDeviceModel(deviceModelPath(runName), model, { run: runName, checkpoint: checkpointName, step: manifest.step, threshold: Math.fround(defaultThreshold), margin: Math.fround(DEFAULT_MARGIN) });
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
 writeFileSync(
   path.join(deviceDir, "report.md"),
@@ -326,5 +330,5 @@ writeFileSync(
     "",
   ].join("\n"),
 );
-console.log(`\nWrote ${LIB_DIR}/tv_model_data.{h,cpp}, tv_frontend_tables.cpp, ${TEST_DIR}/golden_data.h and ${deviceDir}/report.md`);
+console.log(`\nWrote ${LIB_DIR}/tv_model_data.{h,cpp}, tv_frontend_tables.cpp, ${TEST_DIR}/golden_data.h and ${deviceDir}/{report.md, model.json}`);
 

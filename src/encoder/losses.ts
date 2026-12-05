@@ -12,9 +12,9 @@
  *            and train the clip to be classified correctly against all
  *            prototypes in the batch by cosine similarity. Training mirrors
  *            how the device will use the model.
- *   triplet  Batch-hard triplet loss: for every clip, take its least similar
- *            same-word clip and its most similar other-word clip, and require
- *            a margin between them. Best in Rusci & Tuytelaars 2023 (DS-CNN, MSWC).
+ *   triplet  Batch-all triplet loss: every (clip, same-word clip, other-word clip)
+ *            triple in the batch must keep the same-word pair closer by a
+ *            margin. Triplet loss was best in Rusci & Tuytelaars 2023 (DS-CNN, MSWC).
  *   softmax  A conventional classifier over the training words, whose
  *            pre-softmax vector is then used as the embedding. Baseline only:
  *            published results show it generalises worse to unseen words.
@@ -61,18 +61,48 @@ export function ge2eLoss(emb: Tensor2D, words: number, clips: number, state: Los
   return tf.losses.softmaxCrossEntropy(labels, logits) as Scalar;
 }
 
-/** Batch-hard triplet loss with cosine distance (1 − cos) on normalised embeddings. */
+/**
+ * Batch-all triplet loss with cosine distance (1 − cos) on normalised embeddings.
+ *
+ * Every (anchor, positive, negative) triple in the batch is used: anchor and
+ * positive are different clips of the same word, the negative is any other
+ * word. Each triple costs relu(d(a,p) − d(a,n) + margin), averaged over the
+ * triples that still violate the margin.
+ *
+ * Why batch-ALL and not batch-HARD (only the single hardest pair per anchor)?
+ * We tried batch-hard first: from random weights, with heavy augmentation, it
+ * collapsed (every clip mapped to one point, loss stuck at exactly the margin,
+ * a known failure mode, Hermans et al. 2017). Batch-all gives far more signal
+ * early in training.
+ *
+ * Memory: the obvious version builds an N×N×N tensor of every triple (256³
+ * floats = 67 MB, a dozen of them with gradients), which pushed the GPU into
+ * paging and slowed training ~30×. Each anchor has only M − 1 positives (the
+ * other clips of its word), so we loop over those M − 1 "offsets" instead and
+ * never hold more than N×N values. Same maths, ~250× less memory.
+ */
 export function tripletLoss(emb: Tensor2D, words: number, clips: number, margin: number): Scalar {
   const n = words * clips;
   const distance = tf.scalar(1).sub(tf.matMul(emb, emb, false, true)); // [N, N]
   const wordOf = tf.range(0, words, 1, "int32").reshape([words, 1]).tile([1, clips]).reshape([n]);
-  const same = tf.equal(wordOf.expandDims(1), wordOf.expandDims(0)).cast("float32");
-  const self = tf.eye(n);
-  const positiveMask = same.sub(self);
-  const hardestPositive = distance.mul(positiveMask).max(1);
-  // Push same-word entries out of the way (+4 exceeds any cosine distance) before taking the minimum.
-  const hardestNegative = distance.add(same.mul(4)).min(1);
-  return tf.relu(hardestPositive.sub(hardestNegative).add(margin)).mean() as Scalar;
+  const negativeMask = tf.notEqual(wordOf.expandDims(1), wordOf.expandDims(0)).cast("float32"); // [N, N]: different word
+  const flat = distance.reshape([n * n]);
+  let total: Scalar = tf.scalar(0);
+  let violating: Scalar = tf.scalar(0);
+  for (let k = 1; k < clips; k++) {
+    // For anchor i (clip c of word w), its k-th positive is clip (c + k) mod M of the same word.
+    const positiveIndex = Int32Array.from({ length: n }, (_, i) => {
+      const w = Math.floor(i / clips);
+      return i * n + w * clips + (((i % clips) + k) % clips);
+    });
+    const dPositive = tf.gather(flat, tf.tensor1d(positiveIndex, "int32")); // [N]: d(anchor, its k-th positive)
+    // cost[a, q] = d(a, p_k) − d(a, q) + margin, for every other-word clip q.
+    const cost = dPositive.expandDims(1).sub(distance).add(margin).relu().mul(negativeMask);
+    total = total.add(cost.sum());
+    // Costs are ≥ 0, so sign() counts the violating triples (and, unlike greater(), it has a gradient).
+    violating = violating.add(cost.sign().sum());
+  }
+  return total.div(violating.add(1e-9)) as Scalar;
 }
 
 /** Conventional softmax classifier on the raw (unnormalised) output. */

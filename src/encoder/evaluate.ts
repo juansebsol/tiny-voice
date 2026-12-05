@@ -45,7 +45,9 @@ const { values, config: baseConfig } = parseEncoderArgs({
   shots: { type: "string" },
   "dtw-episodes": { type: "string" },
   clips: { type: "string" },
+  "clean-only": { type: "boolean" },
 });
+const cleanOnly = Boolean(values["clean-only"]);
 const runName = (values.run as string | undefined) ?? "ge2e-64d";
 const runDir = path.join("models", "encoder", runName);
 const runConfigPath = path.join(runDir, "config.json");
@@ -125,78 +127,84 @@ for (const task of tasks.filter((t) => t.store !== "names")) {
 
 // Simulated int8 (the device's arithmetic) ------------------------------------------
 // Calibrated on MSWC *dev* clips only, never on the test sets.
-const quantLayers = quantizeWeights(await foldBatchNorm(params));
-const calibrationRows: number[] = [];
-for (let i = 0; i < data.mswc.count && calibrationRows.length < 2048; i++) if (data.mswc.index.split[i] === 1) calibrationRows.push(i);
-const calibrationBatches: Float32Array[] = [];
-for (let start = 0; start < calibrationRows.length; start += 256) {
-  const chunk = calibrationRows.slice(start, start + 256);
-  const batch = new Float32Array(chunk.length * FEATURE_SIZE);
-  chunk.forEach((r, i) => normalizeForModel(u8ToDb(data.mswc.features(r)), batch, i * FEATURE_SIZE));
-  calibrationBatches.push(batch);
-}
-const ranges = await calibrate(quantLayers, calibrationBatches);
-const int8 = {} as Embeddings;
-for (const s of ["sc", "mswc", "names"] as StoreName[]) {
-  int8[s] = stores[s] ? await embedClipsWith((x) => forwardFolded(quantLayers, x, ranges), dim, stores[s]!, rows[s]) : new Float32Array(0);
-}
-let cosSum = 0;
-let cosCount = 0;
-let cosMin = 1;
-for (const s of ["sc", "mswc"] as StoreName[]) {
-  for (const r of rows[s]) {
-    let c = 0;
-    for (let d = 0; d < dim; d++) c += clean[s][r * dim + d] * int8[s][r * dim + d];
-    cosSum += c;
-    cosCount++;
-    cosMin = Math.min(cosMin, c);
+// (--clean-only skips this, the noisy queries and the confusable names: used for quick comparisons.)
+let int8Agreement: { meanCosine: number; minCosine: number; clips: number; bytes: ReturnType<typeof weightBytes> } | null = null;
+if (!cleanOnly) {
+  const quantLayers = quantizeWeights(await foldBatchNorm(params));
+  const calibrationRows: number[] = [];
+  for (let i = 0; i < data.mswc.count && calibrationRows.length < 2048; i++) if (data.mswc.index.split[i] === 1) calibrationRows.push(i);
+  const calibrationBatches: Float32Array[] = [];
+  for (let start = 0; start < calibrationRows.length; start += 256) {
+    const chunk = calibrationRows.slice(start, start + 256);
+    const batch = new Float32Array(chunk.length * FEATURE_SIZE);
+    chunk.forEach((r, i) => normalizeForModel(u8ToDb(data.mswc.features(r)), batch, i * FEATURE_SIZE));
+    calibrationBatches.push(batch);
   }
+  const ranges = await calibrate(quantLayers, calibrationBatches);
+  const int8 = {} as Embeddings;
+  for (const s of ["sc", "mswc", "names"] as StoreName[]) {
+    int8[s] = stores[s] ? await embedClipsWith((x) => forwardFolded(quantLayers, x, ranges), dim, stores[s]!, rows[s]) : new Float32Array(0);
+  }
+  let cosSum = 0;
+  let cosCount = 0;
+  let cosMin = 1;
+  for (const s of ["sc", "mswc"] as StoreName[]) {
+    for (const r of rows[s]) {
+      let c = 0;
+      for (let d = 0; d < dim; d++) c += clean[s][r * dim + d] * int8[s][r * dim + d];
+      cosSum += c;
+      cosCount++;
+      cosMin = Math.min(cosMin, c);
+    }
+  }
+  int8Agreement = { meanCosine: cosSum / cosCount, minCosine: cosMin, clips: cosCount, bytes: weightBytes(quantLayers) };
+  console.log(`\nint8 simulation: embedding cosine vs float32 mean ${int8Agreement.meanCosine.toFixed(4)}, min ${int8Agreement.minCosine.toFixed(4)} over ${cosCount} clips`);
+  systems.push(evaluate(`Trained encoder (${runName})`, "int8 weights + activations (simulated)", (task) => embeddingScorer(int8[task.store], dim)));
 }
-const int8Agreement = { meanCosine: cosSum / cosCount, minCosine: cosMin, clips: cosCount, bytes: weightBytes(quantLayers) };
-console.log(`\nint8 simulation: embedding cosine vs float32 mean ${int8Agreement.meanCosine.toFixed(4)}, min ${int8Agreement.minCosine.toFixed(4)} over ${cosCount} clips`);
-systems.push(evaluate(`Trained encoder (${runName})`, "int8 weights + activations (simulated)", (task) => embeddingScorer(int8[task.store], dim)));
 
 // Noisy queries --------------------------------------------------------------------
-const scNoise = loadNoise("speech-commands-noise");
-const babbleSource = data.mswc;
-const babbleRows: number[] = [];
-for (let i = 0; i < babbleSource.count; i++) if (babbleSource.index.split[i] === 0) babbleRows.push(i); // training words only: not evaluation words
-const noiseBank = {
-  speechCommandsNoise: scNoise.index.recordings.map((r, i) => ({ name: r.name, power: u8FramesToPower(scNoise.frames(i)), frames: r.frames })),
-  procedural: proceduralNoiseTracks(config.seed),
-  babbleClip: (rng: Rng) => babbleSource.features(babbleRows[rng.int(0, babbleRows.length - 1)]),
-};
-const noOtherEffects: Partial<AugmentationConfig> = {
-  probabilityReverb: 0,
-  probabilityEq: 0,
-  tempo: [1, 1],
-  shiftFrames: 0,
-  specAugment: { timeMasks: 0, maxTimeMask: 0, freqMasks: 0, maxFreqMask: 0 },
-};
-const zeroMix: Record<NoiseSource, number> = { speechCommandsNoise: 0, babble: 0, white: 0, pink: 0, brown: 0, hum: 0, fan: 0 };
-const conditions: { name: string; snr: number; mix: Partial<Record<NoiseSource, number>> }[] = [
-  { name: "babble (other people talking) 10 dB SNR", snr: 10, mix: { babble: 1 } },
-  { name: "babble 5 dB SNR", snr: 5, mix: { babble: 1 } },
-  { name: "babble 0 dB SNR", snr: 0, mix: { babble: 1 } },
-  { name: "household noise (taps, dishes, fan, hum) 5 dB SNR", snr: 5, mix: { speechCommandsNoise: 2, fan: 1, hum: 0.5, pink: 0.5 } },
-];
-const noisyTaskNames = new Set(["SC · same-speaker 3-shot", "SC · cross-speaker 10-way 5-shot", "MSWC test · multi-spk 10-way 5-shot"]);
-const noisyTasks = tasks.filter((t) => noisyTaskNames.has(t.name));
-for (const c of conditions) {
-  const augmenter = new Augmenter({ ...config.augmentation, ...noOtherEffects, probabilityNoise: 1, snrDb: [c.snr, c.snr], noiseMix: { ...zeroMix, ...c.mix } }, noiseBank);
-  const noisy = {} as Embeddings;
-  for (const s of ["sc", "mswc"] as StoreName[]) {
-    noisy[s] = await embedAltered(params, stores[s]!, rows[s], (clip, row, out, offset) => {
-      augmenter.apply(clip, new Rng(seedFrom(config.seed, "noisy", c.name, s, row)), out, offset, 1);
-    });
+if (!cleanOnly) {
+  const scNoise = loadNoise("speech-commands-noise");
+  const babbleSource = data.mswc;
+  const babbleRows: number[] = [];
+  for (let i = 0; i < babbleSource.count; i++) if (babbleSource.index.split[i] === 0) babbleRows.push(i); // training words only: not evaluation words
+  const noiseBank = {
+    speechCommandsNoise: scNoise.index.recordings.map((r, i) => ({ name: r.name, power: u8FramesToPower(scNoise.frames(i)), frames: r.frames })),
+    procedural: proceduralNoiseTracks(config.seed),
+    babbleClip: (rng: Rng) => babbleSource.features(babbleRows[rng.int(0, babbleRows.length - 1)]),
+  };
+  const noOtherEffects: Partial<AugmentationConfig> = {
+    probabilityReverb: 0,
+    probabilityEq: 0,
+    tempo: [1, 1],
+    shiftFrames: 0,
+    specAugment: { timeMasks: 0, maxTimeMask: 0, freqMasks: 0, maxFreqMask: 0 },
+  };
+  const zeroMix: Record<NoiseSource, number> = { speechCommandsNoise: 0, babble: 0, white: 0, pink: 0, brown: 0, hum: 0, fan: 0 };
+  const conditions: { name: string; snr: number; mix: Partial<Record<NoiseSource, number>> }[] = [
+    { name: "babble (other people talking) 10 dB SNR", snr: 10, mix: { babble: 1 } },
+    { name: "babble 5 dB SNR", snr: 5, mix: { babble: 1 } },
+    { name: "babble 0 dB SNR", snr: 0, mix: { babble: 1 } },
+    { name: "household noise (taps, dishes, fan, hum) 5 dB SNR", snr: 5, mix: { speechCommandsNoise: 2, fan: 1, hum: 0.5, pink: 0.5 } },
+  ];
+  const noisyTaskNames = new Set(["SC · same-speaker 3-shot", "SC · cross-speaker 10-way 5-shot", "MSWC test · multi-spk 10-way 5-shot"]);
+  const noisyTasks = tasks.filter((t) => noisyTaskNames.has(t.name));
+  for (const c of conditions) {
+    const augmenter = new Augmenter({ ...config.augmentation, ...noOtherEffects, probabilityNoise: 1, snrDb: [c.snr, c.snr], noiseMix: { ...zeroMix, ...c.mix } }, noiseBank);
+    const noisy = {} as Embeddings;
+    for (const s of ["sc", "mswc"] as StoreName[]) {
+      noisy[s] = await embedAltered(params, stores[s]!, rows[s], (clip, row, out, offset) => {
+        augmenter.apply(clip, new Rng(seedFrom(config.seed, "noisy", c.name, s, row)), out, offset, 1);
+      });
+    }
+    systems.push(evaluate(`Trained encoder (${runName})`, `noisy queries: ${c.name}`, (task) => crossConditionScorer(clean[task.store], noisy[task.store], dim), noisyTasks));
   }
-  systems.push(evaluate(`Trained encoder (${runName})`, `noisy queries: ${c.name}`, (task) => crossConditionScorer(clean[task.store], noisy[task.store], dim), noisyTasks));
 }
 
 // Confusable invented names ---------------------------------------------------------
 let confusable: { pair: string; aToB: number; bToA: number; queries: number }[] = [];
 let topConfusions: { from: string; to: string; rate: number }[] = [];
-if (data.names) {
+if (data.names && !cleanOnly) {
   const names = data.names;
   const words = names.index.words;
   const byVoiceWord = new Map<string, number[]>();
@@ -282,7 +290,9 @@ const lines = [
   "",
   "All words and speakers below were **never seen in training**. *Accept* = recognised as the right word, *subst* = recognised as the wrong word, *reject* = returned unknown, at the threshold where 5% (or 1%) of unknown-word queries are wrongly accepted. Invented-name rows are **synthetic** (Kokoro voices).",
   "",
-  `int8 simulation (BN folded, per-channel int8 weights, int8 activations calibrated on MSWC dev clips): embedding cosine vs float32 mean ${int8Agreement.meanCosine.toFixed(4)}, min ${int8Agreement.minCosine.toFixed(4)}; int8 weights ${int8Agreement.bytes.int8Weights.toLocaleString()} B + int32 biases ${int8Agreement.bytes.int32Biases.toLocaleString()} B + scales ${int8Agreement.bytes.scales.toLocaleString()} B.`,
+  int8Agreement
+    ? `int8 simulation (BN folded, per-channel int8 weights, int8 activations calibrated on MSWC dev clips): embedding cosine vs float32 mean ${int8Agreement.meanCosine.toFixed(4)}, min ${int8Agreement.minCosine.toFixed(4)}; int8 weights ${int8Agreement.bytes.int8Weights.toLocaleString()} B + int32 biases ${int8Agreement.bytes.int32Biases.toLocaleString()} B + scales ${int8Agreement.bytes.scales.toLocaleString()} B.`
+    : "Quick comparison run (--clean-only): no int8, noisy-query or confusable-name sections.",
   "",
 ];
 for (const s of systems) {

@@ -20,7 +20,12 @@
     "corpus:mswc": "node src/corpus/mswc.ts",
     "encoder:train": "node --expose-gc src/encoder/train.ts",
     "encoder:evaluate": "node --expose-gc src/encoder/evaluate.ts",
-    "corpus:kokoro-names": "node src/corpus/kokoro-names.ts"
+    "corpus:kokoro-names": "node src/corpus/kokoro-names.ts",
+    "encoder:compare": "node src/encoder/compare.ts",
+    "encoder:comparisons": "node src/encoder/run-comparisons.ts",
+    "device:export": "node --expose-gc src/device/export.ts",
+    "device:test": "node src/device/host-test.ts",
+    "device:record": "node src/device/record.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

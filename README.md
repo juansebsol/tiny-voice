@@ -10,9 +10,10 @@ How it works: a small neural network (about 64k weights, roughly 64 KB as int8) 
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The plan: modules, key decisions with evidence, roadmap (phases 1–7), risks, prior art |
 | [docs/ENCODER.md](docs/ENCODER.md) | Phase 1, hands-on: what the encoder is, how it's trained and measured, how to reproduce every number, results |
+| [docs/DEVICE.md](docs/DEVICE.md) | Phase 2: the encoder on the Core2. int8 engine, flashing, enrolling "Jabba-dabba", measuring |
 | [docs/TRAINING.md](docs/TRAINING.md) | The original fixed six-command classifier (Edge Impulse). Kept as a baseline. |
 
-**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Next is Phase 2: running it on the Core2.
+**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Phase 2 (on the Core2) is built and verified on the Mac: the C++ int8 engine matches TypeScript bit for bit, and the firmware builds. On-device measurements are next ([docs/DEVICE.md](docs/DEVICE.md)).
 
 ## Quick start: the embedding encoder
 
@@ -50,6 +51,10 @@ npm run encoder:evaluate -- --run ge2e-64 --baselines
 | `npm run corpus:kokoro-names` | Synthetic invented-name evaluation set (Kokoro), evaluation only |
 | `npm run encoder:train` | Trains the encoder on the GPU. `--quick` for a smoke test; `--set key=value` to override `config/encoder.json`. |
 | `npm run encoder:evaluate` | Few-shot evaluation on unseen words and speakers, noisy queries, int8 simulation; `--baselines` adds DTW, raw-feature and untrained baselines |
+| `npm run encoder:comparisons` / `encoder:compare` | Trains and evaluates the embedding-size (32/64/128) and loss (GE2E/triplet/softmax) comparisons at an equal budget / prints the side-by-side table |
+| `npm run device:export` | Builds the int8 model, measures exact device accuracy, writes the C++ model sources and golden test vectors |
+| `npm run device:test` | Compiles the C++ engine on the Mac and checks it bit for bit against TypeScript |
+| `npm run device:record` | Records a test set through the Core2 microphone over USB (git-ignored: it is your voice) |
 | `npm test` / `npm run typecheck` | Unit tests (`node:test`) / TypeScript checks |
 
 ## The fixed-vocabulary baseline (original pipeline)
@@ -75,7 +80,8 @@ src/corpus/           corpus importers → compact feature stores in corpora/
 src/encoder/          model, losses, augmentation, training, evaluation, int8 simulation
 src/fewshot/          enrolment and matching (as on the device), protocols, metrics, DTW baseline
 src/generate/ …       Kokoro synthetic speech (baseline dataset, invented names)
-firmware/             Core2 push-to-talk reference sketch (becomes the engine's audio front end)
+src/device/           exact int8 device engine (TypeScript), model export, host-test runner, Core2 recorder
+firmware/             PlatformIO project: Core2 app, portable C++ engine (lib/tiny_voice), host test
 models/encoder/<run>/ training runs: config, log, checkpoints, evaluation report
 ```
 

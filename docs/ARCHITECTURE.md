@@ -140,7 +140,7 @@ Embedding sizes of 32, 64 and 128 are compared by retraining with `--set model.e
 | Loss | Status |
 |---|---|
 | **GE2E** (generalised end-to-end / angular prototypical) | Default. Each clip is classified against the batch's word prototypes, built by averaging other clips exactly as enrolment does. Training mirrors use. |
-| **Batch-hard triplet** | Implemented. Best loss in Rusci & Tuytelaars 2023 for DS-CNNs on MSWC. |
+| **Batch-all triplet** | Implemented. Triplet loss was best in Rusci & Tuytelaars 2023 for DS-CNNs on MSWC. The batch-hard variant was tried first and collapsed from random weights (loss stuck at the margin), so batch-all is used. |
 | **Softmax classifier** (embedding = layer before the softmax) | Implemented as a baseline. The literature shows it generalises worse to unseen words and rejects unknowns worse. |
 
 ### 4.4 Data: generalisation to unseen words is the whole product
@@ -228,7 +228,7 @@ Each phase ends with a measurable check. **Nothing advances on an estimate.**
 | Phase | Goal | Done when (measured) |
 |---|---|---|
 | **1. Acoustic encoder** *(core claim proven; see [ENCODER.md §7](ENCODER.md#7-results))* | Prove that unseen words can be recognised from 5 recordings with frozen weights, on a dev machine | The trained encoder clearly beats the untrained encoder, raw-feature and MFCC+DTW baselines on unseen Speech Commands words and speakers, same-speaker and cross-speaker, at 1/3/5/10 shots, with rejection measured at a fixed false-accept rate. Report in `models/encoder/<run>/report.md`. |
-| **2. Embedded enrolment** | Encoder running on the original Core2; enrol and recognise an invented word entirely offline | Golden-vector match for features and embeddings (C++ vs TypeScript). Measured on the device: latency, internal RAM, PSRAM, arena and flash. A Core2-microphone evaluation set is recorded. Prototypes survive a reboot. "Jabba-dabba" demo works. |
+| **2. Embedded enrolment** *(built and verified on the Mac; on-device measurement pending; see [DEVICE.md](DEVICE.md))* | Encoder running on the original Core2; enrol and recognise an invented word entirely offline | Golden-vector match for features and embeddings (C++ vs TypeScript). Measured on the device: latency, internal RAM, PSRAM, arena and flash. A Core2-microphone evaluation set is recorded. Prototypes survive a reboot. "Jabba-dabba" demo works. |
 | **3. Action recognition** | Fixed actions plus enrolled names, staged push-to-talk | Action accuracy (speaker-independent), complete-command accuracy, rejection reasons shown on screen |
 | **4. Continuous commands** | "Turn on Jabba-dabba" without a pause | Continuous-utterance accuracy versus staged, false activations per hour on TV/conversation audio |
 | **5. Application integration** | TinyVoice events drive the existing smart-home UI and device layer | Add, enrol and control a brand-new device with no retraining and no reflash. Wi-Fi and the UI stay responsive. |
@@ -248,17 +248,30 @@ Each phase ends with a measurable check. **Nothing advances on an estimate.**
 - [x] Simulated int8 inference (batch norm folded, per-channel int8 weights, calibrated int8 activations); folding verified exact by test
 - [x] Deployable operating point: threshold and margin fixed on dev data, applied unchanged to test
 - [x] Train the default encoder and publish the report → [ENCODER.md §7](ENCODER.md#7-results). Same speaker, unseen words and people, 5 recordings: 97.4% closed-set, 85.7% accepted at 5% FAR, 0.6% wrong-word. Beats DTW, raw-feature and untrained baselines. int8 simulation: no measurable loss.
-- [ ] Compare embedding dimensions 32/64/128 and losses (GE2E, triplet, softmax) at equal training budget
+- [x] Compare embedding dimensions 32/64/128 and losses (GE2E, triplet, softmax) at equal training budget → [ENCODER.md §7.7](ENCODER.md#77-embedding-size-and-loss-what-matters). 32/64/128 are equivalent (mean accept 46.0/46.4/46.8%); GE2E beats softmax (44.1%) and batch-all triplet (39.4%). Training 2.5× longer adds 7 points, more than any of these.
 - [ ] TV and music noise (needs a licensed source)
 - [ ] **Found by Phase 1:** improve noise robustness (babble at 10 dB SNR drops accept from 83% to 39%) and cross-speaker recognition (34% accept)
 - [ ] **Found by Phase 1:** speaker-aware threshold calibration (one global threshold gives 12% false accepts for same-speaker unknowns instead of the 5% aimed for)
 
 ---
 
+### Phase 2 checklist
+
+- [x] int8 export with an exact TypeScript reference engine (src/device/engine.ts): accuracy unchanged against float (same speaker, 5-shot: 85.7% → 85.7% accepted at 5% FAR)
+- [x] C++ engine (firmware/lib/tiny_voice) bit-exact against TypeScript: 16/16 encoder clips identical, 43 host-test checks pass (`npm run device:test`)
+- [x] Default threshold calibrated on same-speaker dev data: 4.6% false accepts on same-speaker test (was 12% with the global threshold)
+- [x] Core2 app: enrol (5 takes, consistency check, confusable-name warning), listen, manage, flash persistence, JSON events, `bench` / `mem` / `rec` serial commands
+- [x] Firmware builds: 666 KB flash, 75 KB static RAM
+- [x] Core2-microphone recorder (`npm run device:record`)
+- [ ] Flash the Core2 and measure latency, RAM and PSRAM on the device
+- [ ] Jabba-dabba demo; enrolments survive a power cycle
+- [ ] Record a Core2-microphone test set and evaluate it with the exact engine
+- [ ] ESP-NN acceleration, only if latency is over budget
+
 ## 6. Experiments still to run
 
-- Embedding dimension: 32 vs 64 vs 128 (same budget otherwise)
-- Loss: GE2E vs triplet vs softmax baseline
+- ~~Embedding dimension 32 vs 64 vs 128~~ and ~~loss GE2E vs triplet vs softmax~~: done (ENCODER.md §7.7). Repeat with 2–3 seeds before trusting differences under ~2 points.
+- **Longer training and more training words** (the biggest measured lever so far: +7 points from 4,800 → 12,000 steps)
 - Input features: log-Mel 40 vs MFCC 10/13 as encoder input
 - Model width and depth versus estimated ESP32 latency (and, from Phase 2, measured latency)
 - Number of training words: 500 vs 1,000 (vs 2,000 if disk and bandwidth allow)

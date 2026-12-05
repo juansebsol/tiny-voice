@@ -160,6 +160,12 @@ npm run encoder:train -- --run ge2e-32 --set model.embeddingDim=32
 npm run encoder:train -- --run triplet-64 --set training.loss=triplet
 ```
 
+All the embedding-size and loss comparisons at an equal budget (5 runs, about 2.5 hours, resumable), then a side-by-side table in `models/encoder/COMPARISON.md`:
+
+```bash
+npm run encoder:comparisons
+```
+
 **Checkpoints while training:**
 
 - The loss starts near ln(64) ≈ 4.2 (a random guess among 64 words) and falls steadily. If it doesn't move in the first ~500 steps, something is wrong.
@@ -278,12 +284,37 @@ The device can't tune its threshold on test data. Calibrating one threshold on t
 - **The fix is speaker-aware calibration:** for example, normalising each score against the user's other prototypes, or calibrating on same-speaker data. This is a Phase 2 item.
 - **The margin rule works as intended:** requiring the best match to beat the runner-up by 0.10 cuts wrong-word acceptances by 3–10×, at a modest cost in acceptance.
 
-### 7.7 Verdict
+### 7.7 Embedding size and loss: what matters?
+
+Five extra runs, each changing **one** thing from the reference, all with the same shorter budget (4,800 steps, a 6-epoch schedule). Reproduce with `npm run encoder:comparisons`; full table in [`models/encoder/COMPARISON.md`](../models/encoder/COMPARISON.md). Accept is at 5% FAR; EER is lower-is-better.
+
+| Run (4,800 steps) | Weights | Same spk 5-shot: accept / EER | Cross spk 5-shot accept | MSWC 10 names accept | MSWC 100 names closed-set | **Mean accept, all 16 tasks** |
+|---|---|---|---|---|---|---|
+| GE2E, **32**-number embedding | 61,920 | 83.6% / 11.4% | 27.1% | 57.5% | 64.1% | 46.0% |
+| GE2E, **64** (reference) | 66,048 | 81.8% / 10.5% | 27.4% | 58.4% | 65.2% | 46.4% |
+| GE2E, **128** | 74,304 | 82.1% / 10.9% | 28.0% | 58.9% | 65.3% | 46.8% |
+| **Softmax** classifier, 64 | 66,048 | 78.9% / 11.3% | 27.6% | 54.7% | 62.7% | 44.1% |
+| **Triplet** (batch-all), 64 | 66,048 | 76.2% / 13.8% | 21.1% | 47.8% | 56.6% | 39.4% |
+| *Main run: GE2E 64, **12,000** steps* | 66,048 | 85.7% / 10.0% | 33.7% | 67.7% | 72.0% | **53.5%** |
+
+What we learned:
+
+- **Embedding size barely matters between 32 and 128** (mean 46.0 / 46.4 / 46.8%). That's within what a second random seed would probably change; we ran one seed per setting, so differences of about 1 point are not meaningful.
+  - We keep **64**.
+  - **32 is a valid choice** if flash or RAM gets tight: each enrolled name shrinks from 64 to 32 bytes as int8, and the comparison is twice as fast.
+- **GE2E is the best loss here.**
+  - The conventional **softmax classifier** comes 2.3 points behind. That's closer than the literature suggests, but it's behind on every same-speaker and MSWC task.
+  - **Triplet** comes 7 points behind. This differs from Rusci & Tuytelaars, who found triplet best, but our triplet setup (batch-all, margin 0.3) wasn't tuned.
+  - GE2E's training step mirrors enrolment (average the other clips into a prototype, then compare), which is a plausible reason it suits this task.
+- **Training longer is the biggest lever we've found:** 12,000 steps instead of 4,800 adds **7 points** on average, far more than any embedding-size or loss change. The obvious next experiment is a longer run (or more training words). On this MacBook Air that means a few hours.
+
+### 7.8 Verdict
 
 | Phase 1 question | Answer (measured) |
 |---|---|
 | Can unseen words be recognised from ~5 recordings without changing any weight? | **Yes.** 97.4% closed-set; 85.7% accepted at 5% FAR with 0.6% wrong-word (same speaker, unseen words and people). |
 | Is training worth it versus no-training baselines? | **Yes** (§7.2). |
+| Which embedding size and loss? | **64-d GE2E.** 32–128 are equivalent; GE2E beats softmax by 2.3 and triplet by 7 points; longer training beats both (§7.7). |
 | Does it survive int8? | **Yes**, in simulation: no measurable loss |
 | Size and compute within the ESP32 budget? | By design: 65 KB of weights, 4.0M MACs. **Latency still to be measured on the device** (Phase 2). |
 | Ready for product? | **Not yet.** Noise robustness, other speakers, 100-name vocabularies and threshold calibration need work, and none of this has touched the Core2 microphone. |

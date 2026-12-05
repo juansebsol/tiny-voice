@@ -1,0 +1,171 @@
+# Phase 2: tiny-voice on the M5Stack Core2
+
+Phase 1 proved on a Mac that the encoder recognises words it has never heard. Phase 2 puts the same encoder on the original ESP32 in the Core2. You enrol a name by saying it five times into the device's microphone, the name is stored in flash, and it is recognised by voice: no network, no retraining, no reflashing to add a word.
+
+The roadmap is in [ARCHITECTURE.md](ARCHITECTURE.md); the encoder is explained in [ENCODER.md](ENCODER.md).
+
+---
+
+## 1. How the model gets onto the device
+
+```
+ models/encoder/ge2e-64/checkpoints/best      (float32 weights from training)
+            │
+            │  npm run device:export
+            ▼
+ fold batch norm into the weights → calibrate int8 ranges on dev clips → int8 model
+            │                                         │
+            ▼                                         ▼
+ firmware/lib/tiny_voice/src/tv_model_data.cpp      src/device/engine.ts
+ (C++ arrays, compiled into the firmware)           (the same arithmetic in TypeScript:
+                                                     measures accuracy, writes golden vectors)
+            │
+            │  npm run device:test   (C++ on the Mac vs TypeScript, bit for bit)
+            │  pio run -e core2 -t upload
+            ▼
+ Core2: microphone → log-Mel front end → int8 encoder → 64-d embedding → match against enrolled names
+```
+
+**Why our own int8 engine** instead of TensorFlow Lite Micro or Edge Impulse:
+
+- The network uses only five operation types (convolution, depthwise convolution, 1×1 convolution, average pooling, a small dense layer), so the engine is about 150 lines of C++.
+- Writing it ourselves gives three things the alternatives can't:
+  - **Bit-exact verification:** the C++ is checked against the TypeScript reference on the Mac before it ever touches the device.
+  - **No Python** step to convert the model.
+  - **Full control** over memory.
+- If more speed is needed later, the inner loops can call Espressif's ESP-NN kernels.
+
+**How int8 inference works.** Every activation is stored as an 8-bit integer `q` plus two per-tensor constants, `real ≈ scale × (q − zeroPoint)`. Weights are 8-bit too, with one scale per output channel. Each layer:
+
+1. multiplies and adds integers (exact),
+2. rescales the 32-bit sum back to 8 bits with one float multiplier per channel,
+3. rounds.
+
+The ReLU is free: the output range starts at 0, so clamping at the zero point *is* the ReLU. The last steps (average pooling, the 128 → 64 dense layer, normalising to length 1) run in float32. They are tiny.
+
+## 2. The files
+
+| File | What it is |
+|---|---|
+| `firmware/lib/tiny_voice/src/` | The engine: portable C++ with no Arduino dependency |
+| ↳ `tv_frontend.*` | Audio → 49×40 log-Mel features; picks the loudest 1 s of a recording |
+| ↳ `tv_encoder.*` | Features → 64-number embedding (int8 inference) |
+| ↳ `tv_matcher.*` | Prototype averaging, the threshold + margin decision, enrolment consistency check |
+| ↳ `tv_vocabulary.*` | Enrolled names with stable device IDs; versioned, checksummed storage blob |
+| ↳ `tv_model_data.*`, `tv_frontend_tables.cpp` | **Generated** by `npm run device:export`: weights and constants |
+| `firmware/src/main.cpp` | The Core2 app: screens, buttons, microphone, flash storage, serial commands |
+| `firmware/test/host_test.cpp` + `golden_data.h` | The host test and its TypeScript-generated expected outputs |
+| `firmware/platformio.ini` | Build settings (note `-ffp-contract=off`, explained below) |
+| `src/device/engine.ts` | The reference engine in TypeScript (exact device arithmetic) |
+| `src/device/export.ts` | Builds the int8 model, measures it, writes the C++ files |
+| `src/device/record.ts` | Records a test set through the Core2's microphone |
+
+**`-ffp-contract=off`.** Compilers like to merge `a * b + c` into one fused instruction, which rounds once instead of twice. That is slightly *more* accurate, but different from TypeScript, and the encoder must match bit for bit. The flag turns the fusion off; on the ESP32 it costs nothing measurable.
+
+## 3. Check it on the Mac first
+
+The export also checks that the exact device arithmetic loses nothing against the float model:
+
+```bash
+npm run device:export
+```
+
+Compile the C++ engine with the Mac's own compiler and compare it against TypeScript:
+
+```bash
+npm run device:test
+```
+
+Expected: every encoder case `identical`, front-end differences of at most 1 step on under 1% of values, and `0 failed`.
+
+## 4. Flash the Core2
+
+> ⚠️ Flashing replaces the firmware currently on the Core2 (for example your home-automation app). Keep that project handy so you can flash it back. This test app becomes part of the main app in Phase 5.
+
+1. Connect the Core2 with a USB-C cable that carries data.
+2. Build and upload (PlatformIO downloads the ESP32 toolchain and M5Unified the first time):
+
+   ```bash
+   cd firmware && pio run -e core2 -t upload
+   ```
+
+3. Open the serial monitor:
+
+   ```bash
+   cd firmware && pio device monitor -b 115200
+   ```
+
+## 5. Enrol "Jabba-dabba" and test it
+
+1. **[B] Enrol** → press **[C]** until the slot shows *Jabba-dabba* → **[B]** to choose.
+2. For each of the 5 takes: press **[A]**, then say "Jabba-dabba" normally within 1.5 s.
+   - If one take sounds different from the others (consistency below 0.55), the device asks you to redo it.
+   - If the new name sounds too much like an existing one (similarity ≥ 0.85), it warns you before saving.
+3. Enrol two or three more names the same way (e.g. *Tower fan*, *Coffee machine*).
+4. **[A] Listen** and say one of them. The screen shows the name, its score, the margin over the runner-up and the processing time. Saying something you never enrolled should give **Not sure**.
+5. Power-cycle the Core2: the names are still there (stored in flash, checksummed).
+
+Serial commands (type `help`):
+
+| Command | What it does |
+|---|---|
+| `list` / `slots` | Enrolled names / the 8 name slots |
+| `name 4 Zorblax` | Renames slot 4 (then enrol it) |
+| `delete device_004` / `clear` | Removes one name / all names |
+| `threshold 0.75` / `margin 0.08` | Changes the decision rule (saved in flash) |
+| `bench` | Measures front-end and encoder time (per layer) on synthetic audio, plus memory |
+| `mem` | Free internal RAM and PSRAM |
+| `rec <label>` | Records 1.5 s and prints the audio (used by `npm run device:record`) |
+
+Every recognition also prints a JSON event, the format the home-automation app will consume:
+
+```json
+{"action":null,"target_id":"device_004","target_name":"Jabba-dabba","status":"recognized","reason":"ok","target_score":0.873,"target_margin":0.214,"best_candidate":"Jabba-dabba","ms":{"record":1500,"frontend":12.3,"encoder":98.7,"match":0.02}}
+```
+
+## 6. Measure
+
+Phase 2's done-when list asks for **measured** numbers, not estimates. On the device:
+
+- `bench` → front-end and encoder latency per 1 s clip (and per layer), the CPU clock, and where the activation buffers live.
+- `mem` → free internal RAM (and the minimum ever), the largest free block, free PSRAM.
+- The build output (`pio run -e core2`) → flash and static RAM use.
+
+Then record a test set through the Core2's own microphone (about 10 minutes per person). Each prompt: press Enter, say the word.
+
+```bash
+npm run device:record -- --speaker speaker1
+```
+
+The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is your voice). Evaluating them with the exact device arithmetic gives the first accuracy numbers on the real microphone.
+
+## 7. Results
+
+### 7.1 Verified on the Mac (measured)
+
+| Check | Result |
+|---|---|
+| **Exact device arithmetic vs the float model**, 38,925 held-out test clips | Same speaker, 5 recordings: accept @5% FAR **85.7% → 85.7%** (closed-set 97.4 → 97.1%). Cross-speaker: 33.7 → 33.4%. MSWC 10 names: 66.7 → 66.7%. Embedding cosine against float: mean 0.9989, min 0.9747. |
+| **C++ engine vs TypeScript reference** (`npm run device:test`) | Encoder: **16 of 16 clips bit-identical** (every float of every embedding). Front end: 3 of 4 test signals identical; the chirp differs by one 0.5 dB step on 7 of 1,960 values (float32 vs float64), and the whole-chain embedding cosine is 0.9999. **43 checks, 0 failed.** |
+| **Default decision rule** | Threshold **0.787**, margin 0.06, calibrated on *same-speaker dev* data. On the same-speaker *test* set (5 recordings): false accepts **4.6%** (target 5%; the global threshold from Phase 1 gave 12%), accepted 83.4%, wrong word **0.4%**. |
+| **Model size** | 72,640 bytes of weights in flash: int8 convolution weights, int32 biases, float32 multipliers, int8 head. Activations: 2 × 32,000 bytes. |
+| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 666,291 bytes (10.2% of the app partition). Static RAM 74,920 bytes. |
+
+### 7.2 Still to measure on the Core2
+
+These need the device plugged in. **None of them has been measured yet**, and no number here should be read as one.
+
+- [ ] Latency per 1 s clip, front end and encoder (`bench`), against the < 250 ms budget
+- [ ] Internal RAM, PSRAM, minimum free heap (`mem`)
+- [ ] The Jabba-dabba demo: enrol, recognise, reject an unenrolled word
+- [ ] Enrolments survive a power cycle
+- [ ] Accuracy on the Core2 microphone (`npm run device:record`, then evaluation with the exact engine)
+- [ ] If latency is over budget: ESP-NN kernels for the 1×1 and depthwise layers
+
+## 8. Known limits
+
+- **Names come from 8 fixed slots** with editable labels (serial `name`). Typing a name on the touchscreen comes with the app integration (Phase 5).
+- **One word or short phrase per command.** Action + name ("turn on Jabba-dabba") is Phase 3 (staged) and Phase 4 (one breath).
+- **Push-to-talk only;** no wake word (deliberately, to avoid false triggers).
+- **Up to 32 names** in this storage format (about 9 KB in flash). 100 names would use int8 prototypes or a larger NVS partition.
+- **The decision threshold** is calibrated on same-speaker dev data from other people's microphones. The Core2 test set will tell whether it needs adjusting for this microphone.

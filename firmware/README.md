@@ -1,11 +1,24 @@
 # firmware/
 
-| Folder | What it is |
+A PlatformIO project for the M5Stack Core2 (original ESP32), plus the portable tiny-voice engine. The full guide is [docs/DEVICE.md](../docs/DEVICE.md).
+
+| Path | What it is |
 |---|---|
-| `tiny_voice_ptt/` | Minimal push-to-talk test sketch for the M5Stack Core2: press A, speak, see the prediction, timing and memory |
+| `src/main.cpp` | The Core2 app: enrol names by voice, recognise them, manage them; serial commands and JSON events |
+| `lib/tiny_voice/` | The engine: front end, int8 encoder, matcher, vocabulary. Portable C++, no Arduino dependency |
+| `lib/tiny_voice/src/tv_model_data.*`, `tv_frontend_tables.cpp` | **Generated** by `npm run device:export` from the trained encoder; don't edit |
+| `test/host_test.cpp`, `test/golden_data.h` | The host test: the engine compiled on the Mac and checked bit for bit against TypeScript (`npm run device:test`). `golden_data.h` is generated |
+| `platformio.ini` | The `core2` build. `-ffp-contract=off` keeps float32 results identical to TypeScript |
+| `tiny_voice_ptt/` | The original fixed-vocabulary push-to-talk sketch for the Edge Impulse baseline (TRAINING.md §16) |
 
-**Status:** reference code. It has not been compiled yet. It needs the Arduino library that *you* export from Edge Impulse after training (docs/TRAINING.md §15–16), and its `#include` must match that library's header name.
+Build and flash. Flashing replaces whatever firmware the Core2 runs now.
 
-Build it with your existing toolchain, or with `arduino-cli`, which needs no Python. The exact steps are in TRAINING.md §16.
+```bash
+pio run -e core2 -t upload
+```
 
-Once it works on its own, fold it into the home-automation firmware (§18).
+Open the serial monitor:
+
+```bash
+pio device monitor -b 115200
+```

@@ -1,0 +1,204 @@
+{
+ "run": "ge2e-64",
+ "checkpoint": "best",
+ "step": 11200,
+ "created": "2026-12-05T04:08:37.692Z",
+ "footprint": {
+  "weightBytes": 72640,
+  "activationBytes": 64000,
+  "largestActivation": 32000
+ },
+ "activationRanges": [
+  {
+   "min": -4,
+   "max": 2.313203126192093
+  },
+  {
+   "min": 0,
+   "max": 8.303944826126099
+  },
+  {
+   "min": 0,
+   "max": 14.038475394248962
+  },
+  {
+   "min": 0,
+   "max": 7.680516839027405
+  },
+  {
+   "min": 0,
+   "max": 10.93942391872406
+  },
+  {
+   "min": 0,
+   "max": 8.261658191680908
+  },
+  {
+   "min": 0,
+   "max": 10.907270431518555
+  },
+  {
+   "min": 0,
+   "max": 7.852782785892487
+  },
+  {
+   "min": 0,
+   "max": 10.184054613113403
+  },
+  {
+   "min": 0,
+   "max": 8.160145461559296
+  },
+  {
+   "min": 0,
+   "max": 9.745020747184753
+  },
+  {
+   "min": 0,
+   "max": 7.708171784877777
+  },
+  {
+   "min": -1.1494916677474976,
+   "max": 1.102258063852787
+  }
+ ],
+ "embeddingAgreement": {
+  "meanCosine": 0.9989379787066897,
+  "minCosine": 0.9747194762754123,
+  "clips": 38925
+ },
+ "accuracy": [
+  {
+   "task": "SC · same-speaker 5-shot",
+   "float": {
+    "episodes": 51,
+    "knownQueries": 697,
+    "unknownQueries": 2208,
+    "closedSetAccuracy": 0.9741750358680057,
+    "eer": 0.10043041606886657,
+    "points": [
+     {
+      "targetFar": 0.05,
+      "threshold": 0.7938791280165024,
+      "far": 0.049818840579710144,
+      "correctAccept": 0.8565279770444764,
+      "substitution": 0.005738880918220947,
+      "falseReject": 0.13773314203730272
+     }
+    ]
+   },
+   "device": {
+    "episodes": 51,
+    "knownQueries": 697,
+    "unknownQueries": 2208,
+    "closedSetAccuracy": 0.9713055954088953,
+    "eer": 0.10043041606886657,
+    "points": [
+     {
+      "targetFar": 0.05,
+      "threshold": 0.7923140483584514,
+      "far": 0.049818840579710144,
+      "correctAccept": 0.8565279770444764,
+      "substitution": 0.005738880918220947,
+      "falseReject": 0.13773314203730272
+     }
+    ]
+   }
+  },
+  {
+   "task": "SC · cross-speaker 10-way 5-shot",
+   "float": {
+    "episodes": 150,
+    "knownQueries": 7500,
+    "unknownQueries": 7500,
+    "closedSetAccuracy": 0.7588,
+    "eer": 0.35186666666666666,
+    "points": [
+     {
+      "targetFar": 0.05,
+      "threshold": 0.7239258194544788,
+      "far": 0.05,
+      "correctAccept": 0.33653333333333335,
+      "substitution": 0.031733333333333336,
+      "falseReject": 0.6317333333333334
+     }
+    ]
+   },
+   "device": {
+    "episodes": 150,
+    "knownQueries": 7500,
+    "unknownQueries": 7500,
+    "closedSetAccuracy": 0.7568,
+    "eer": 0.354,
+    "points": [
+     {
+      "targetFar": 0.05,
+      "threshold": 0.7254684613872205,
+      "far": 0.05,
+      "correctAccept": 0.3344,
+      "substitution": 0.032,
+      "falseReject": 0.6336
+     }
+    ]
+   }
+  },
+  {
+   "task": "MSWC test · multi-spk 10-way 5-shot",
+   "float": {
+    "episodes": 150,
+    "knownQueries": 7500,
+    "unknownQueries": 15000,
+    "closedSetAccuracy": 0.928,
+    "eer": 0.16053333333333333,
+    "points": [
+     {
+      "targetFar": 0.05,
+      "threshold": 0.6537483453333468,
+      "far": 0.05,
+      "correctAccept": 0.6668,
+      "substitution": 0.021066666666666668,
+      "falseReject": 0.3121333333333333
+     }
+    ]
+   },
+   "device": {
+    "episodes": 150,
+    "knownQueries": 7500,
+    "unknownQueries": 15000,
+    "closedSetAccuracy": 0.9272,
+    "eer": 0.1604,
+    "points": [
+     {
+      "targetFar": 0.05,
+      "threshold": 0.6518691229971,
+      "far": 0.05,
+      "correctAccept": 0.6666666666666666,
+      "substitution": 0.021333333333333333,
+      "falseReject": 0.312
+     }
+    ]
+   }
+  }
+ ],
+ "defaultRule": {
+  "threshold": 0.787218772787197,
+  "margin": 0.06,
+  "calibratedOn": "SC dev speakers, same-speaker 3-shot, 5% FAR",
+  "dev": {
+   "threshold": 0.787218772787197,
+   "margin": 0.06,
+   "far": 0.04946599213041034,
+   "correctAccept": 0.8353253652058433,
+   "substitution": 0.0026560424966799467,
+   "falseReject": 0.16201859229747675
+  },
+  "sameSpeakerTest5Shot": {
+   "threshold": 0.787218772787197,
+   "margin": 0.06,
+   "far": 0.04574275362318841,
+   "correctAccept": 0.8335724533715926,
+   "substitution": 0.00430416068866571,
+   "falseReject": 0.16212338593974174
+  }
+ }
+}

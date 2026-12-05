@@ -1,0 +1,1049 @@
+{
+ "run": "cmp-ge2e-128",
+ "checkpoint": "best",
+ "step": 4800,
+ "created": "2026-12-04T05:31:14.124Z",
+ "model": {
+  "stem": {
+   "filters": 64,
+   "kernel": [
+    10,
+    4
+   ],
+   "strides": [
+    2,
+    2
+   ]
+  },
+  "blocks": [
+   {
+    "filters": 64,
+    "stride": 2
+   },
+   {
+    "filters": 64,
+    "stride": 1
+   },
+   {
+    "filters": 128,
+    "stride": 2
+   },
+   {
+    "filters": 128,
+    "stride": 1
+   },
+   {
+    "filters": 128,
+    "stride": 1
+   }
+  ],
+  "embeddingDim": 128,
+  "weights": 74304,
+  "macs": 4045504,
+  "float32Bytes": 297216,
+  "int8BytesApprox": 74304
+ },
+ "featureSpec": "logmel-v1",
+ "backend": "webgpu",
+ "note": "Accuracy at a target false-accept rate uses a threshold chosen from that task's own unknown queries (standard comparison metric). All words and speakers are unseen in training. Invented-name tasks are synthetic (Kokoro).",
+ "systems": [
+  {
+   "system": "Trained encoder (cmp-ge2e-128)",
+   "section": "clean",
+   "results": [
+    {
+     "task": "SC · same-speaker 1-shot",
+     "summary": {
+      "episodes": 2032,
+      "knownQueries": 30248,
+      "unknownQueries": 32927,
+      "closedSetAccuracy": 0.9020100502512562,
+      "eer": 0.19852552234858503,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.8151713559807181,
+        "far": 0.049989370425486686,
+        "correctAccept": 0.5995107114519969,
+        "substitution": 0.0201666225866173,
+        "falseReject": 0.38032266596138586
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.888470362057113,
+        "far": 0.009991800042518298,
+        "correctAccept": 0.30821872520497223,
+        "substitution": 0.005653266331658292,
+        "falseReject": 0.6861280084633695
+       }
+      ]
+     }
+    },
+    {
+     "task": "SC · same-speaker 3-shot",
+     "summary": {
+      "episodes": 520,
+      "knownQueries": 7879,
+      "unknownQueries": 16658,
+      "closedSetAccuracy": 0.9584972712273131,
+      "eer": 0.1275063032777044,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.8225386601091013,
+        "far": 0.0499459719053908,
+        "correctAccept": 0.7825866226678513,
+        "substitution": 0.010280492448280238,
+        "falseReject": 0.20713288488386852
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8850049534458466,
+        "far": 0.009965181894585184,
+        "correctAccept": 0.5612387358801878,
+        "substitution": 0.004188348775225282,
+        "falseReject": 0.43457291534458686
+       }
+      ]
+     }
+    },
+    {
+     "task": "SC · same-speaker 5-shot",
+     "summary": {
+      "episodes": 51,
+      "knownQueries": 697,
+      "unknownQueries": 2208,
+      "closedSetAccuracy": 0.96987087517934,
+      "eer": 0.10903873744619799,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.8152493161626185,
+        "far": 0.049818840579710144,
+        "correctAccept": 0.8206599713055954,
+        "substitution": 0.010043041606886656,
+        "falseReject": 0.16929698708751795
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8793356639884362,
+        "far": 0.009510869565217392,
+        "correctAccept": 0.6886657101865137,
+        "substitution": 0.005738880918220947,
+        "falseReject": 0.30559540889526543
+       }
+      ]
+     }
+    },
+    {
+     "task": "SC · cross-speaker 10-way 1-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 20000,
+      "closedSetAccuracy": 0.62455,
+      "eer": 0.47055,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.7377514521103608,
+        "far": 0.05,
+        "correctAccept": 0.20135,
+        "substitution": 0.04,
+        "falseReject": 0.75865
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8113136383759441,
+        "far": 0.01,
+        "correctAccept": 0.0784,
+        "substitution": 0.00975,
+        "falseReject": 0.91185
+       }
+      ]
+     }
+    },
+    {
+     "task": "SC · cross-speaker 10-way 3-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 20000,
+      "closedSetAccuracy": 0.71595,
+      "eer": 0.39495,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.746872867774934,
+        "far": 0.05,
+        "correctAccept": 0.27565,
+        "substitution": 0.0379,
+        "falseReject": 0.68645
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.818280586533021,
+        "far": 0.01,
+        "correctAccept": 0.11525,
+        "substitution": 0.00905,
+        "falseReject": 0.8757
+       }
+      ]
+     }
+    },
+    {
+     "task": "SC · cross-speaker 10-way 5-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 20000,
+      "closedSetAccuracy": 0.7263,
+      "eer": 0.38865,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.750389295970874,
+        "far": 0.05,
+        "correctAccept": 0.27975,
+        "substitution": 0.0339,
+        "falseReject": 0.68635
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8171872897344196,
+        "far": 0.01,
+        "correctAccept": 0.12895,
+        "substitution": 0.00835,
+        "falseReject": 0.8627
+       }
+      ]
+     }
+    },
+    {
+     "task": "SC · cross-speaker 10-way 10-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 20000,
+      "closedSetAccuracy": 0.6423,
+      "eer": 0.4659,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.7489141733587362,
+        "far": 0.05,
+        "correctAccept": 0.17645,
+        "substitution": 0.03585,
+        "falseReject": 0.7877
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8113971327024728,
+        "far": 0.01,
+        "correctAccept": 0.07535,
+        "substitution": 0.0083,
+        "falseReject": 0.91635
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 10-way 1-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 40000,
+      "closedSetAccuracy": 0.7669,
+      "eer": 0.3374,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.6622619316294298,
+        "far": 0.05,
+        "correctAccept": 0.3323,
+        "substitution": 0.03415,
+        "falseReject": 0.63355
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.7551044112473674,
+        "far": 0.01,
+        "correctAccept": 0.13815,
+        "substitution": 0.00805,
+        "falseReject": 0.8538
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 10-way 3-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 40000,
+      "closedSetAccuracy": 0.8813,
+      "eer": 0.22135,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.6856807817846259,
+        "far": 0.05,
+        "correctAccept": 0.5236,
+        "substitution": 0.02455,
+        "falseReject": 0.45185
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.7749615472696244,
+        "far": 0.01,
+        "correctAccept": 0.26415,
+        "substitution": 0.007,
+        "falseReject": 0.72885
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 10-way 5-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 40000,
+      "closedSetAccuracy": 0.90845,
+      "eer": 0.1927,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.6932377706804231,
+        "far": 0.05,
+        "correctAccept": 0.5886,
+        "substitution": 0.0211,
+        "falseReject": 0.3903
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.7873579318098451,
+        "far": 0.01,
+        "correctAccept": 0.297,
+        "substitution": 0.00555,
+        "falseReject": 0.69745
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 10-way 10-shot",
+     "summary": {
+      "episodes": 400,
+      "knownQueries": 20000,
+      "unknownQueries": 40000,
+      "closedSetAccuracy": 0.92485,
+      "eer": 0.1743,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.702075826557692,
+        "far": 0.05,
+        "correctAccept": 0.6324,
+        "substitution": 0.0192,
+        "falseReject": 0.3484
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.7974187887496806,
+        "far": 0.01,
+        "correctAccept": 0.3305,
+        "substitution": 0.0055,
+        "falseReject": 0.664
+       }
+      ]
+     }
+    },
+    {
+     "task": "Invented names (synthetic) · same-voice 10-way 5-shot",
+     "summary": {
+      "episodes": 240,
+      "knownQueries": 4800,
+      "unknownQueries": 4320,
+      "closedSetAccuracy": 0.9925,
+      "eer": 0.03375,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.8058450789586818,
+        "far": 0.05,
+        "correctAccept": 0.975,
+        "substitution": 0.00375,
+        "falseReject": 0.02125
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8677653895299146,
+        "far": 0.009953703703703704,
+        "correctAccept": 0.9235416666666667,
+        "substitution": 0.002916666666666667,
+        "falseReject": 0.07354166666666667
+       }
+      ]
+     }
+    },
+    {
+     "task": "Invented names (synthetic) · cross-voice 10-way 5-shot",
+     "summary": {
+      "episodes": 200,
+      "knownQueries": 10000,
+      "unknownQueries": 9000,
+      "closedSetAccuracy": 0.7882,
+      "eer": 0.3403,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.7303348815943186,
+        "far": 0.05,
+        "correctAccept": 0.3304,
+        "substitution": 0.0312,
+        "falseReject": 0.6384
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.7932826620595526,
+        "far": 0.01,
+        "correctAccept": 0.1717,
+        "substitution": 0.0091,
+        "falseReject": 0.8192
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 20-way 5-shot",
+     "summary": {
+      "episodes": 100,
+      "knownQueries": 10000,
+      "unknownQueries": 10000,
+      "closedSetAccuracy": 0.8528,
+      "eer": 0.2519,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.732443406924542,
+        "far": 0.05,
+        "correctAccept": 0.4689,
+        "substitution": 0.0263,
+        "falseReject": 0.5048
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8075980816390741,
+        "far": 0.01,
+        "correctAccept": 0.2211,
+        "substitution": 0.0085,
+        "falseReject": 0.7704
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 50-way 5-shot",
+     "summary": {
+      "episodes": 100,
+      "knownQueries": 25000,
+      "unknownQueries": 10000,
+      "closedSetAccuracy": 0.75024,
+      "eer": 0.3512,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.7839677757649162,
+        "far": 0.05,
+        "correctAccept": 0.29964,
+        "substitution": 0.0316,
+        "falseReject": 0.66876
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8452116442338036,
+        "far": 0.01,
+        "correctAccept": 0.11388,
+        "substitution": 0.00764,
+        "falseReject": 0.87848
+       }
+      ]
+     }
+    },
+    {
+     "task": "MSWC test · multi-spk 100-way 5-shot",
+     "summary": {
+      "episodes": 100,
+      "knownQueries": 50000,
+      "unknownQueries": 10000,
+      "closedSetAccuracy": 0.65258,
+      "eer": 0.43848,
+      "points": [
+       {
+        "targetFar": 0.05,
+        "threshold": 0.8109298666306188,
+        "far": 0.05,
+        "correctAccept": 0.2087,
+        "substitution": 0.03938,
+        "falseReject": 0.75192
+       },
+       {
+        "targetFar": 0.01,
+        "threshold": 0.8682001021489236,
+        "far": 0.01,
+        "correctAccept": 0.06518,
+        "substitution": 0.00822,
+        "falseReject": 0.9266
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "int8": null,
+ "fixedThreshold": {
+  "calibratedOn": "dev tasks (SC validation speakers, MSWC dev words), 5% FAR",
+  "rules": [
+   {
+    "margin": 0,
+    "threshold": 0.7432116799234791
+   },
+   {
+    "margin": 0.03,
+    "threshold": 0.7394565384555267
+   },
+   {
+    "margin": 0.06,
+    "threshold": 0.7350681433625103
+   },
+   {
+    "margin": 0.1,
+    "threshold": 0.7248109263276079
+   }
+  ],
+  "results": [
+   {
+    "task": "SC · same-speaker 1-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.13669632824126096,
+      "correctAccept": 0.7542647447765142,
+      "substitution": 0.03977122454377149,
+      "falseReject": 0.20596403067971436
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.12697786011479942,
+      "correctAccept": 0.7472560169267389,
+      "substitution": 0.027968791325046285,
+      "falseReject": 0.22477519174821475
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.11789716645913688,
+      "correctAccept": 0.7321145199682624,
+      "substitution": 0.019604601957154192,
+      "falseReject": 0.24828087807458343
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.10735870258450511,
+      "correctAccept": 0.7068235916424226,
+      "substitution": 0.01282729436656969,
+      "falseReject": 0.28034911399100765
+     }
+    ]
+   },
+   {
+    "task": "SC · same-speaker 3-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.164485532476888,
+      "correctAccept": 0.8922452087828404,
+      "substitution": 0.01827643101916487,
+      "falseReject": 0.08947836019799467
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.15566094369071917,
+      "correctAccept": 0.8839954308922452,
+      "substitution": 0.010026653128569615,
+      "falseReject": 0.10597791597918517
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.14743666706687478,
+      "correctAccept": 0.8673689554511994,
+      "substitution": 0.006092143673054956,
+      "falseReject": 0.12653890087574565
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.13002761435946691,
+      "correctAccept": 0.83297372763041,
+      "substitution": 0.0038075897956593475,
+      "falseReject": 0.1632186825739307
+     }
+    ]
+   },
+   {
+    "task": "SC · same-speaker 5-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.125,
+      "correctAccept": 0.9053084648493543,
+      "substitution": 0.01291248206599713,
+      "falseReject": 0.08177905308464849
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.11548913043478261,
+      "correctAccept": 0.8938307030129125,
+      "substitution": 0.011477761836441894,
+      "falseReject": 0.09469153515064563
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.1082427536231884,
+      "correctAccept": 0.8723098995695839,
+      "substitution": 0.005738880918220947,
+      "falseReject": 0.12195121951219512
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.09963768115942029,
+      "correctAccept": 0.8263988522238164,
+      "substitution": 0.0028694404591104736,
+      "falseReject": 0.17073170731707318
+     }
+    ]
+   },
+   {
+    "task": "SC · cross-speaker 10-way 1-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.0454,
+      "correctAccept": 0.1909,
+      "substitution": 0.03615,
+      "falseReject": 0.77295
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.04585,
+      "correctAccept": 0.19425,
+      "substitution": 0.0348,
+      "falseReject": 0.77095
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.04755,
+      "correctAccept": 0.19705,
+      "substitution": 0.0329,
+      "falseReject": 0.77005
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.0494,
+      "correctAccept": 0.20405,
+      "substitution": 0.03005,
+      "falseReject": 0.7659
+     }
+    ]
+   },
+   {
+    "task": "SC · cross-speaker 10-way 3-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.05405,
+      "correctAccept": 0.2836,
+      "substitution": 0.03995,
+      "falseReject": 0.67645
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.05505,
+      "correctAccept": 0.28565,
+      "substitution": 0.0365,
+      "falseReject": 0.67785
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.05565,
+      "correctAccept": 0.2868,
+      "substitution": 0.0323,
+      "falseReject": 0.6809
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.0578,
+      "correctAccept": 0.29205,
+      "substitution": 0.0272,
+      "falseReject": 0.68075
+     }
+    ]
+   },
+   {
+    "task": "SC · cross-speaker 10-way 5-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.0564,
+      "correctAccept": 0.2971,
+      "substitution": 0.0372,
+      "falseReject": 0.6657
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.0572,
+      "correctAccept": 0.29935,
+      "substitution": 0.0337,
+      "falseReject": 0.66695
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.0582,
+      "correctAccept": 0.3021,
+      "substitution": 0.0303,
+      "falseReject": 0.6676
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.06005,
+      "correctAccept": 0.3031,
+      "substitution": 0.0249,
+      "falseReject": 0.672
+     }
+    ]
+   },
+   {
+    "task": "SC · cross-speaker 10-way 10-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.0561,
+      "correctAccept": 0.18705,
+      "substitution": 0.04065,
+      "falseReject": 0.7723
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.05805,
+      "correctAccept": 0.18895,
+      "substitution": 0.03845,
+      "falseReject": 0.7726
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.05875,
+      "correctAccept": 0.19085,
+      "substitution": 0.0348,
+      "falseReject": 0.77435
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.05915,
+      "correctAccept": 0.1908,
+      "substitution": 0.0304,
+      "falseReject": 0.7788
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 10-way 1-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.01255,
+      "correctAccept": 0.1606,
+      "substitution": 0.0103,
+      "falseReject": 0.8291
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.0136,
+      "correctAccept": 0.16685,
+      "substitution": 0.01015,
+      "falseReject": 0.823
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.014325,
+      "correctAccept": 0.1744,
+      "substitution": 0.01045,
+      "falseReject": 0.81515
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.01705,
+      "correctAccept": 0.19145,
+      "substitution": 0.00985,
+      "falseReject": 0.7987
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 10-way 3-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.019275,
+      "correctAccept": 0.3565,
+      "substitution": 0.0119,
+      "falseReject": 0.6316
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.02025,
+      "correctAccept": 0.36505,
+      "substitution": 0.01045,
+      "falseReject": 0.6245
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.021175,
+      "correctAccept": 0.3744,
+      "substitution": 0.0092,
+      "falseReject": 0.6164
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.024375,
+      "correctAccept": 0.39505,
+      "substitution": 0.0086,
+      "falseReject": 0.59635
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 10-way 5-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.023325,
+      "correctAccept": 0.44205,
+      "substitution": 0.01115,
+      "falseReject": 0.5468
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.0241,
+      "correctAccept": 0.44995,
+      "substitution": 0.0095,
+      "falseReject": 0.54055
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.025425,
+      "correctAccept": 0.4579,
+      "substitution": 0.0082,
+      "falseReject": 0.5339
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.02815,
+      "correctAccept": 0.4765,
+      "substitution": 0.0067,
+      "falseReject": 0.5168
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 10-way 10-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.027825,
+      "correctAccept": 0.51525,
+      "substitution": 0.013,
+      "falseReject": 0.47175
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.029,
+      "correctAccept": 0.524,
+      "substitution": 0.01035,
+      "falseReject": 0.46565
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.02985,
+      "correctAccept": 0.5304,
+      "substitution": 0.00885,
+      "falseReject": 0.46075
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.03255,
+      "correctAccept": 0.54565,
+      "substitution": 0.00625,
+      "falseReject": 0.4481
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 20-way 5-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.0399,
+      "correctAccept": 0.4343,
+      "substitution": 0.0228,
+      "falseReject": 0.5429
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.0419,
+      "correctAccept": 0.44,
+      "substitution": 0.0188,
+      "falseReject": 0.5412
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.0435,
+      "correctAccept": 0.4413,
+      "substitution": 0.0147,
+      "falseReject": 0.544
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.0475,
+      "correctAccept": 0.4475,
+      "substitution": 0.0101,
+      "falseReject": 0.5424
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 50-way 5-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.1033,
+      "correctAccept": 0.42812,
+      "substitution": 0.06088,
+      "falseReject": 0.511
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.102,
+      "correctAccept": 0.42408,
+      "substitution": 0.04868,
+      "falseReject": 0.52724
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.0962,
+      "correctAccept": 0.41512,
+      "substitution": 0.03644,
+      "falseReject": 0.54844
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.0902,
+      "correctAccept": 0.39524,
+      "substitution": 0.02352,
+      "falseReject": 0.58124
+     }
+    ]
+   },
+   {
+    "task": "MSWC test · multi-spk 100-way 5-shot",
+    "rules": [
+     {
+      "threshold": 0.7432116799234791,
+      "margin": 0,
+      "far": 0.18,
+      "correctAccept": 0.40648,
+      "substitution": 0.11422,
+      "falseReject": 0.4793
+     },
+     {
+      "threshold": 0.7394565384555267,
+      "margin": 0.03,
+      "far": 0.1631,
+      "correctAccept": 0.3891,
+      "substitution": 0.0872,
+      "falseReject": 0.5237
+     },
+     {
+      "threshold": 0.7350681433625103,
+      "margin": 0.06,
+      "far": 0.1412,
+      "correctAccept": 0.36258,
+      "substitution": 0.06054,
+      "falseReject": 0.57688
+     },
+     {
+      "threshold": 0.7248109263276079,
+      "margin": 0.1,
+      "far": 0.1071,
+      "correctAccept": 0.31618,
+      "substitution": 0.03448,
+      "falseReject": 0.64934
+     }
+    ]
+   }
+  ]
+ },
+ "confusable": [],
+ "topConfusions": []
+}

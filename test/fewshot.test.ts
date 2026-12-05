@@ -97,3 +97,29 @@ test("losses: well-separated words score lower than shuffled ones", () => {
   assert.equal(lowTriplet, 0);
   assert.ok(highTriplet > 0.3);
 });
+
+test("triplet loss: the memory-light loop equals the all-triples formula", () => {
+  const words = 5;
+  const clips = 4;
+  const n = words * clips;
+  const emb = tf.tidy(() => l2Normalize(tf.randomNormal([n, 8], 0, 1, "float32", 7) as tf.Tensor2D));
+  const margin = 0.3;
+  const fast = tripletLoss(emb, words, clips, margin).arraySync() as number;
+  // Reference: enumerate every (anchor, positive, negative) triple.
+  const e = emb.arraySync() as number[][];
+  const d = (a: number, b: number) => 1 - e[a].reduce((s, v, i) => s + v * e[b][i], 0);
+  let sum = 0;
+  let count = 0;
+  for (let a = 0; a < n; a++) {
+    for (let p = 0; p < n; p++) {
+      if (p === a || Math.floor(p / clips) !== Math.floor(a / clips)) continue;
+      for (let q = 0; q < n; q++) {
+        if (Math.floor(q / clips) === Math.floor(a / clips)) continue;
+        const c = Math.max(0, d(a, p) - d(a, q) + margin);
+        sum += c;
+        if (c > 0) count++;
+      }
+    }
+  }
+  assert.ok(Math.abs(fast - sum / count) < 1e-4, `${fast} vs ${sum / count}`);
+});

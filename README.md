@@ -70,6 +70,7 @@ npm run encoder:evaluate -- --run ge2e-64 --baselines
 | `npm run device:test` | Compiles the C++ engine on the Mac and checks it bit for bit against TypeScript |
 | `npm run device:record` | Records a test set through the Core2 microphone over USB (git-ignored: it is your voice) |
 | `npm run playground` | Local web page: teach and test words with your own voice, using the device engine (see above) |
+| `npm run hf:publish` | Uploads the model card, model, reports, LICENSE and NOTICE to a **private** Hugging Face model repo (`<you>/tiny-voice`). The token is read from `HF_TOKEN` only. `-- --dry-run` lists the files without uploading. |
 | `npm test` / `npm run typecheck` | Unit tests (`node:test`) / TypeScript checks |
 
 ## The fixed-vocabulary baseline (original pipeline)

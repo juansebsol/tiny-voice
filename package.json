@@ -27,7 +27,8 @@
     "device:test": "node src/device/host-test.ts",
     "device:record": "node src/device/record.ts",
     "device:takes": "node src/device/takes.ts",
-    "playground": "node src/playground/server.ts"
+    "playground": "node src/playground/server.ts",
+    "hf:publish": "node src/publish/huggingface.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",
@@ -37,6 +38,7 @@
     "webgpu": "^0.6.2"
   },
   "devDependencies": {
+    "@huggingface/hub": "^2.18.1",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
   },

@@ -85,7 +85,7 @@ kbd {
   padding: 14px 18px;
 }
 .explainer summary { cursor: pointer; font-weight: 600; }
-.explainer ol { margin: 10px 0 2px; padding-left: 20px; color: var(--ink-2); display: grid; gap: 6px; }
+.explainer ol, .explainer ul { margin: 10px 0 2px; padding-left: 20px; color: var(--ink-2); display: grid; gap: 6px; }
 .explainer b { color: var(--ink); }
 
 .mic-bar { display: flex; align-items: center; gap: 14px; margin: 16px 0; flex-wrap: wrap; }

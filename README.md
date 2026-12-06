@@ -27,7 +27,7 @@ npm install
 npm run playground
 ```
 
-Open http://localhost:5180 in Chrome or Safari and allow the microphone. Teach it a word with 5 recordings, then say it. The page shows each step: the sound, the spectrogram the model sees, the 64-number fingerprint and the comparison. "Test yourself" scores it on your voice. It runs the same int8 arithmetic as the Core2. Audio is never saved; taught words are kept as fingerprints in `.playground/` (git-ignored).
+Open http://localhost:5180 in Chrome or Safari and allow the microphone. Teach it a word with 8 recordings, then say it. The page shows each step: the sound, the spectrogram the model sees, the 64-number fingerprint and the comparison. "Test yourself" scores it on your voice. It runs the same int8 arithmetic as the Core2. Audio is never saved; taught words are kept as fingerprints in `.playground/` (git-ignored).
 
 ## Quick start: the embedding encoder
 

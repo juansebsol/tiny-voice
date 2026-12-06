@@ -26,8 +26,8 @@ export const RECORD_SAMPLES = Math.round(1.5 * sampleRate);
 export const MIN_TAKE_CONSISTENCY = 0.55;
 /** kConfusableSimilarity: warn when a new name's prototype is this close to an existing one. */
 export const CONFUSABLE_SIMILARITY = 0.85;
-/** kEnrolTakes. */
-export const ENROL_TAKES = 5;
+/** kEnrolTakes: 8 recordings per word (3 / 5 / 8 takes accept the right word 83.1% / 86.0% / 88.0% of the time on real speakers, false accepts unchanged; `npm run device:takes`). */
+export const ENROL_TAKES = 8;
 
 /** Start of the loudest 1 s window, by energy per 20 ms hop (tv::loudestWindowStart). */
 export function loudestWindowStart(audio: Int16Array): number {

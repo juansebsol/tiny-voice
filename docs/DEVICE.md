@@ -60,6 +60,7 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | `src/device/export.ts` | Builds the int8 model, measures it, writes the C++ files and `models/encoder/<run>/device/model.json` |
 | `src/device/model-file.ts` | Saves and loads that model.json (the int8 model for tools on the Mac) |
 | `src/device/pipeline.ts` | The Core2 app's audio steps in TypeScript: 1.5 s recording → loudest 1 s → features → embedding |
+| `src/device/takes.ts` | `npm run device:takes`: how many enrolment recordings to ask for, measured on real speakers with the int8 engine |
 | `src/playground/` | `npm run playground`: try the engine with your own voice in the browser |
 | `src/device/record.ts` | Records a test set through the Core2's microphone |
 
@@ -87,7 +88,7 @@ Expected: every encoder case `identical`, front-end differences of at most 1 ste
 npm run playground
 ```
 
-Open http://localhost:5180 in Chrome or Safari (the Claude app's built-in browser blocks the microphone) and allow the microphone. Teach it a few names with 5 takes each, then press **Listen** (or Space) and say one. The page draws every stage: the 1.5 s recording with the 1 s window it keeps, the log-Mel picture, the 64-number fingerprint, and each word's score against the threshold. **Test yourself** prompts your words in random order, plus words you haven't taught it, and keeps score. Move the sliders to see the trade-off between false accepts and "Not sure".
+Open http://localhost:5180 in Chrome or Safari (the Claude app's built-in browser blocks the microphone) and allow the microphone. Teach it a few names with 8 takes each (say them the way you normally would, not identically), then press **Listen** (or Space) and say one. The page draws every stage: the 1.5 s recording with the 1 s window it keeps, the log-Mel picture, the 64-number fingerprint, and each word's score against the threshold. **Test yourself** prompts your words in random order, plus words you haven't taught it, and keeps score. Move the sliders to see the trade-off between false accepts and "Not sure".
 
 What runs is the Core2 app's pipeline (src/device/pipeline.ts) with the int8 model from `models/encoder/ge2e-64/device/model.json`. `device:export` writes that file from the same numbers as the C++, and the 16 golden encoder cases are bit-identical through it. Two things differ from the Core2:
 
@@ -116,7 +117,7 @@ Audio is processed in memory and never saved; taught words are stored as fingerp
 ## 5. Enrol "Jabba-dabba" and test it
 
 1. **[B] Enrol** → press **[C]** until the slot shows *Jabba-dabba* → **[B]** to choose.
-2. For each of the 5 takes: press **[A]**, then say "Jabba-dabba" normally within 1.5 s.
+2. For each of the 8 takes: press **[A]**, then say "Jabba-dabba" normally within 1.5 s.
    - If one take sounds different from the others (consistency below 0.55), the device asks you to redo it.
    - If the new name sounds too much like an existing one (similarity ≥ 0.85), it warns you before saving.
 3. Enrol two or three more names the same way (e.g. *Tower fan*, *Coffee machine*).
@@ -166,8 +167,9 @@ The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is 
 | **Exact device arithmetic vs the float model**, 38,925 held-out test clips | Same speaker, 5 recordings: accept @5% FAR **85.7% → 85.7%** (closed-set 97.4 → 97.1%). Cross-speaker: 33.7 → 33.4%. MSWC 10 names: 66.7 → 66.7%. Embedding cosine against float: mean 0.9989, min 0.9747. |
 | **C++ engine vs TypeScript reference** (`npm run device:test`) | Encoder: **16 of 16 clips bit-identical** (every float of every embedding). Front end: 3 of 4 test signals identical; the chirp differs by one 0.5 dB step on 7 of 1,960 values (float32 vs float64), and the whole-chain embedding cosine is 0.9999. **43 checks, 0 failed.** |
 | **Default decision rule** | Threshold **0.787**, margin 0.06, calibrated on *same-speaker dev* data. On the same-speaker *test* set (5 recordings): false accepts **4.6%** (target 5%; the global threshold from Phase 1 gave 12%), accepted 83.4%, wrong word **0.4%**. |
+| **Enrolment takes** (`npm run device:takes`) | Real people (Speech Commands: 19 people, 135 words said 9+ times; one word taught at a time; 10 random orders): the right word is accepted **83.1% / 86.0% / 88.0%** with 3 / 5 / 8 takes. Untaught words are accepted 0.9% of the time in all three, and enrolment asks to redo 5.2% / 2.8% / 2.0% of takes. The app asks for 8. |
 | **Model size** | 72,640 bytes of weights in flash: int8 convolution weights, int32 biases, float32 multipliers, int8 head. Activations: 2 × 32,000 bytes. |
-| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 666,291 bytes (10.2% of the app partition). Static RAM 74,920 bytes. |
+| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 666,295 bytes (10.2% of the app partition). Static RAM 75,688 bytes. |
 
 ### 7.2 Still to measure on the Core2
 

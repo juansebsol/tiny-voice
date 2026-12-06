@@ -8,7 +8,8 @@ const RECORD_SECONDS = 1.5;
 // recording makes the word itself look faint. Measured with synthetic speech: a click as loud as the
 // word drops the right word's score from 0.95 to 0.86, and 3× as loud to 0.80, with "Not sure" on
 // 6 of 16 words. So recording starts only once the click is over (the Core2's touch button is silent).
-const SETTLE_SECONDS = 0.25;
+// 0.15 s covers the click plus the audio that arrives late in chunks; longer cut off fast talkers.
+const SETTLE_SECONDS = 0.15;
 const RING = 339.3; // circumference of the progress ring
 const QUIZ_LENGTH = 20;
 
@@ -220,6 +221,9 @@ async function listen() {
     const r = await postAudio("/api/listen", samples, state.mic.rate);
     showAnalysis({ ...r, samples, rate: state.mic.rate });
     renderMatch(r.match);
+    // A clipped word explains a miss better than the scores do.
+    const problem = soundProblem(state.last);
+    if (problem?.startsWith("cut off") && r.match.decision.status !== "recognized") $("verdictWhy").textContent += ` Also, the recording was ${problem.split(":")[0]}, so the model didn't hear the whole word.`;
     if (state.quiz?.active) quizRecord(r);
   } catch (err) {
     toast(err.message);
@@ -306,15 +310,20 @@ function showAnalysis(a) {
 function soundProblem(a) {
   if (a.peak < 0.003) return "very quiet: move closer";
   if (a.peak > 0.98) return "clipping: a bit further away";
-  // Still loud in the last 80 ms: the word probably ran past the end of the 1.5 s.
+  // Already loud in the first 60 ms: you started before "Speak", so the start of the word is missing.
+  // Still loud in the last 80 ms: the word ran past the end of the 1.5 s.
+  const head = Math.round(a.rate * 0.06);
   const tail = Math.round(a.rate * 0.08);
   let peak = 0;
+  let headPeak = 0;
   let tailPeak = 0;
   for (let i = 0; i < a.samples.length; i++) {
     const v = Math.abs(a.samples[i]);
     peak = Math.max(peak, v);
+    if (i < head) headPeak = Math.max(headPeak, v);
     if (i >= a.samples.length - tail) tailPeak = Math.max(tailPeak, v);
   }
+  if (headPeak > 0.3 * peak) return "cut off at the start: wait for “Speak”";
   if (tailPeak > 0.3 * peak) return "cut off at the end: start sooner";
   return null;
 }

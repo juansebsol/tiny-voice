@@ -26,6 +26,7 @@
     "device:export": "node --expose-gc src/device/export.ts",
     "device:test": "node src/device/host-test.ts",
     "device:record": "node src/device/record.ts",
+    "device:takes": "node src/device/takes.ts",
     "playground": "node src/playground/server.ts"
   },
   "dependencies": {

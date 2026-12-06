@@ -131,7 +131,7 @@ kbd {
   padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
 }
 .field input:focus { outline: 2px solid var(--accent); border-color: transparent; }
-.takes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+.takes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
 .take {
   border: 1px dashed var(--line); border-radius: 10px; padding: 6px; text-align: center;
   font-size: 12px; color: var(--ink-3); min-height: 78px; display: grid; gap: 4px; align-content: start;

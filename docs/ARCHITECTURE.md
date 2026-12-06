@@ -16,7 +16,7 @@ For the hands-on explanation of the first milestone (training the encoder and me
  1 s of 16 kHz  →   │ log-Mel front end (49 × 40)  │ → │ acoustic encoder (DS-CNN, ~65k int8) │ →  64 numbers
  audio              └──────────────────────────────┘   └──────────────────────────────────────┘     (an "embedding")
 
- ENROL "Jabba-dabba":  5 recordings → 5 embeddings → average → prototype → saved in flash with device_004
+ ENROL "Jabba-dabba":  8 recordings → 8 embeddings → average → prototype → saved in flash with device_004
  RECOGNISE:            new recording → embedding → cosine similarity to every prototype
                        → best ≥ threshold AND clearly ahead of the runner-up?  yes → device_004
                                                                                 no  → "unknown"
@@ -260,7 +260,7 @@ Each phase ends with a measurable check. **Nothing advances on an estimate.**
 - [x] int8 export with an exact TypeScript reference engine (src/device/engine.ts): accuracy unchanged against float (same speaker, 5-shot: 85.7% → 85.7% accepted at 5% FAR)
 - [x] C++ engine (firmware/lib/tiny_voice) bit-exact against TypeScript: 16/16 encoder clips identical, 43 host-test checks pass (`npm run device:test`)
 - [x] Default threshold calibrated on same-speaker dev data: 4.6% false accepts on same-speaker test (was 12% with the global threshold)
-- [x] Core2 app: enrol (5 takes, consistency check, confusable-name warning), listen, manage, flash persistence, JSON events, `bench` / `mem` / `rec` serial commands
+- [x] Core2 app: enrol (8 takes, consistency check, confusable-name warning), listen, manage, flash persistence, JSON events, `bench` / `mem` / `rec` serial commands
 - [x] Firmware builds: 666 KB flash, 75 KB static RAM
 - [x] Core2-microphone recorder (`npm run device:record`)
 - [x] Mac playground (`npm run playground`): teach and test words with your own voice in the browser, running the Core2 pipeline and the exact int8 engine; shows every stage and has a self-test

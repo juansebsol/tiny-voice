@@ -1,8 +1,10 @@
 /**
  * The playground engine running inside the web page, for the Hugging Face
- * Space. A static Space has no server, so the page does everything itself:
- * app.js loads this module instead of calling the local server when the page
- * is marked <html data-backend="browser"> (npm run space:build does that).
+ * Space. A static Space has no server, so the page does everything itself.
+ * npm run space:build packs this module and everything it imports into
+ * engine.js, which defines globalThis.tinyVoiceEngine = { start }; app.js uses
+ * it instead of the local server when the page is marked
+ * <html data-backend="browser">.
  *
  * It is the same core.ts the local server runs: the same int8 model, the
  * Core2's recording pipeline and the decision rule, so a recording gets the

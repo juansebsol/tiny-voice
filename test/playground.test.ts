@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { deviceModelPath, loadDeviceModel } from "../src/device/model-file.ts";
 import { createPlayground, PlaygroundError, type Vocabulary, type VocabularyStore } from "../src/playground/core.ts";
 
@@ -68,16 +69,40 @@ test("words taught with a different model are dropped, not misread", () => {
   assert.equal((stale as Vocabulary | null)?.modelId, "other@1");
 });
 
-test("the Space build ships the page with only browser-loadable modules", () => {
+test("the Space build packs the engine into one file the page loads itself, giving the same fingerprints", async () => {
   const out = mkdtempSync(path.join(tmpdir(), "tv-space-"));
+  const realFetch = globalThis.fetch;
   try {
     execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "src/playground/build-space.ts", "--out", out], { stdio: "pipe" });
-    assert.match(readFileSync(path.join(out, "index.html"), "utf8"), /<html data-backend="browser"/);
-    const core = readFileSync(path.join(out, "lib/playground/core.js"), "utf8");
-    assert.doesNotMatch(core, /from "[^.]/, "no package or node: imports");
-    assert.doesNotMatch(core, /\.ts"/, "imports point at .js files");
+    const html = readFileSync(path.join(out, "index.html"), "utf8");
+    assert.match(html, /<html data-backend="browser"/);
+    assert.match(html, /<script type="module" src="engine\.js"><\/script>\s*<script type="module" src="app\.js"><\/script>/, "engine.js runs before app.js");
+    assert.ok(!existsSync(path.join(out, "lib")), "no separate module files");
+    // A private Space refuses files one script imports from another (only the page's own requests are signed in).
+    for (const f of ["engine.js", "app.js"]) {
+      assert.doesNotMatch(readFileSync(path.join(out, f), "utf8"), /^\s*(import|export)\b|\bimport\s*\(/m, `${f} imports nothing`);
+    }
     assert.match(readFileSync(path.join(out, "README.md"), "utf8"), /^---\n[\s\S]*sdk: static/);
+
+    // The packed engine, as the page runs it: model fetched from the Space, same answers as src/.
+    globalThis.fetch = (async () => new Response(readFileSync(path.join(out, "model.json")))) as typeof fetch;
+    await import(pathToFileURL(path.join(out, "engine.js")).href);
+    const engine = (globalThis as { tinyVoiceEngine?: { start(): Promise<{ request(path: string, options?: object): unknown }> } }).tinyVoiceEngine;
+    assert.ok(engine, "engine.js defines globalThis.tinyVoiceEngine");
+    const inPage = await engine.start();
+    const direct = createPlayground(model, info, memoryStore());
+    const withoutTimings = (r: unknown) => {
+      const { ms, resampleMs, ...rest } = r as Record<string, unknown>;
+      return rest;
+    };
+    for (const f0 of [220, 300, 450]) {
+      const packed = inPage.request(`/api/analyze?rate=48000`, { method: "POST", body: recording(f0) });
+      const expected = direct.request("POST", "/api/analyze?rate=48000", recording(f0));
+      assert.deepEqual(withoutTimings(packed), withoutTimings(expected), `same features and fingerprint at ${f0} Hz`);
+    }
   } finally {
+    globalThis.fetch = realFetch;
+    delete (globalThis as { tinyVoiceEngine?: unknown }).tinyVoiceEngine;
     rmSync(out, { recursive: true, force: true });
   }
 });

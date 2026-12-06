@@ -31,11 +31,22 @@ const state = {
 // Engine: the local server, or the same engine inside this page (Hugging Face Space)
 
 const IN_PAGE = document.documentElement.dataset.backend === "browser";
-let inPage = null; // the in-page engine, loaded on first use
+let inPage = null; // the in-page engine, started on first use
+
+// On the Space, index.html loads engine.js (the engine in one file) before this file. It is not
+// imported from here: a private Space refuses files that one script imports from another.
+function startInPageEngine() {
+  const engine = globalThis.tinyVoiceEngine;
+  const started = engine ? engine.start() : Promise.reject(new Error("engine.js didn't load. Reload the page."));
+  return started.catch((err) => {
+    inPage = null; // try again on the next request
+    throw err;
+  });
+}
 
 async function api(path, options = {}) {
   if (IN_PAGE) {
-    inPage ??= import("./lib/playground/browser.js").then((m) => m.start());
+    inPage ??= startInPageEngine();
     return (await inPage).request(path, options);
   }
   const res = await fetch(path, options);
@@ -74,17 +85,20 @@ async function startMic() {
     mute.connect(ctx.destination);
     node.port.onmessage = (e) => onAudio(e.data);
     state.mic = { ctx, stream, rate: ctx.sampleRate };
-    $("micButton").textContent = "Microphone on";
-    $("micButton").disabled = true;
-    $("micButton").classList.remove("primary");
-    $("listenButton").disabled = false;
-    $("micNote").textContent = `Recording at ${ctx.sampleRate / 1000} kHz, converted to 16 kHz like the Core2. Audio is processed in memory and never saved.`;
-    if (!state.last) setVerdict("", state.info.words.length ? "Press Listen and say a word" : "Teach it a word first", state.info.words.length ? "One of the words you taught it: it knows no others. Or press Space. You have 1.5 seconds." : "It knows no words until you teach it some. Press “+ Teach a word” on the left.");
-    renderEnrol();
   } catch (err) {
     $("micNote").textContent = `This browser blocked the microphone (${err.message}). Open ${location.origin} in Chrome or Safari and allow the microphone.`;
     $("micNote").style.color = "var(--bad)";
+    return;
   }
+  $("micButton").textContent = "Microphone on";
+  $("micButton").disabled = true;
+  $("micButton").classList.remove("primary");
+  $("listenButton").disabled = false;
+  $("micNote").textContent = `Recording at ${state.mic.rate / 1000} kHz, converted to 16 kHz like the Core2. Audio is processed in memory and never saved.`;
+  if (!state.info) return; // the engine hasn't started: its own message says why
+  const words = state.info.words.length;
+  if (!state.last) setVerdict("", words ? "Press Listen and say a word" : "Teach it a word first", words ? "One of the words you taught it: it knows no others. Or press Space. You have 1.5 seconds." : "It knows no words until you teach it some. Press “+ Teach a word” on the left.");
+  renderEnrol();
 }
 
 function onAudio(chunk) {
@@ -666,4 +680,7 @@ window.addEventListener("resize", () => {
   drawEmbedding();
 });
 
-refreshInfo().catch((err) => toast(IN_PAGE ? `Can't start the engine: ${err.message}` : `Can't reach the playground server: ${err.message}`));
+refreshInfo().catch((err) => {
+  $("modelChip").textContent = IN_PAGE ? "engine didn't start: reload the page" : "no server: run npm run playground";
+  toast(IN_PAGE ? `Can't start the engine: ${err.message}` : `Can't reach the playground server: ${err.message}`);
+});

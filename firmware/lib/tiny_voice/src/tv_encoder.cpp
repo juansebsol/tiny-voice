@@ -1,4 +1,7 @@
-// See tv_encoder.h. Every line here has a twin in src/device/engine.ts.
+// See tv_encoder.h. The arithmetic matches src/device/engine.ts exactly; runLayer orders its
+// loops for speed on the ESP32, which changes nothing in the results: the integer sums are exact
+// in any order (no overflow: at most 1,152 terms of 255 x 127), and skipped zero inputs add 0.
+// npm run device:test checks the embeddings bit for bit.
 #include "tv_encoder.h"
 
 #include <math.h>
@@ -6,6 +9,9 @@
 namespace tv {
 
 namespace {
+
+// One int32 accumulator per output channel of the position being computed (512 bytes of stack).
+constexpr int kMaxChannels = 128;
 
 inline int8_t clampI8(int32_t v) { return (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v); }
 
@@ -33,7 +39,9 @@ void quantizeInput(const uint8_t* features, int8_t* out) {
   }
 }
 
-void runLayer(const ConvLayer& l, const int8_t* in, int8_t* out) {
+// Straightforward loops, one output value at a time: the shape of engine.ts. Used for layers wider
+// than kMaxChannels (none in the current model).
+void runLayerReference(const ConvLayer& l, const int8_t* in, int8_t* out) {
   const int32_t zIn = l.inZeroPoint;
   if (l.kind == LayerKind::kPointwise) {
     const int positions = l.outH * l.outW;
@@ -69,6 +77,56 @@ void runLayer(const ConvLayer& l, const int8_t* in, int8_t* out) {
         }
         out[(oy * l.outW + ox) * l.outC + oc] = requantize(acc, l.multiplier[oc], l.outZeroPoint);
       }
+    }
+  }
+}
+
+// The same results, computed one output POSITION at a time: every kernel tap is bounds-checked once
+// and then updates all output channels together, reading weights in a straight line (they are stored
+// with the output channel last). Inputs at the zero point contribute nothing and are skipped; after a
+// ReLU most of them are. On the Core2 (240 MHz) the first layer went from 434 to 74 ms and the whole
+// encoder from 665 to 187 ms per clip (bench, DEVICE.md §7).
+void runLayer(const ConvLayer& l, const int8_t* in, int8_t* out) {
+  if (l.outC > kMaxChannels) return runLayerReference(l, in, out);
+  const int32_t zIn = l.inZeroPoint;
+  const int inC = l.inC, outC = l.outC;
+  int32_t acc[kMaxChannels];
+  for (int oy = 0; oy < l.outH; oy++) {
+    for (int ox = 0; ox < l.outW; ox++) {
+      for (int c = 0; c < outC; c++) acc[c] = l.bias[c];
+      if (l.kind == LayerKind::kPointwise) {  // 1x1, stride 1: same position in the input
+        const int8_t* x = in + (oy * l.inW + ox) * inC;
+        for (int ic = 0; ic < inC; ic++) {
+          const int32_t v = x[ic] - zIn;
+          if (v == 0) continue;
+          const int8_t* w = l.weights + ic * outC;
+          for (int c = 0; c < outC; c++) acc[c] += v * w[c];
+        }
+      } else {
+        for (int ky = 0; ky < l.kernelH; ky++) {
+          const int iy = oy * l.strideH - l.padTop + ky;
+          if (iy < 0 || iy >= l.inH) continue;  // padding is real 0, i.e. (q - z) = 0
+          for (int kx = 0; kx < l.kernelW; kx++) {
+            const int ix = ox * l.strideW - l.padLeft + kx;
+            if (ix < 0 || ix >= l.inW) continue;
+            const int8_t* x = in + (iy * l.inW + ix) * inC;
+            const int tap = ky * l.kernelW + kx;
+            if (l.kind == LayerKind::kDepthwise) {  // channel c only sees input channel c
+              const int8_t* w = l.weights + tap * inC;
+              for (int c = 0; c < outC; c++) acc[c] += (x[c] - zIn) * w[c];
+            } else {
+              for (int ic = 0; ic < inC; ic++) {
+                const int32_t v = x[ic] - zIn;
+                if (v == 0) continue;
+                const int8_t* w = l.weights + (tap * inC + ic) * outC;
+                for (int c = 0; c < outC; c++) acc[c] += v * w[c];
+              }
+            }
+          }
+        }
+      }
+      int8_t* o = out + (oy * l.outW + ox) * outC;
+      for (int c = 0; c < outC; c++) o[c] = requantize(acc[c], l.multiplier[c], l.outZeroPoint);
     }
   }
 }

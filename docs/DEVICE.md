@@ -169,7 +169,7 @@ The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is 
 
 ## 7. Results
 
-### 7.1 Verified on the Mac (measured)
+### 7.1 Measured
 
 | Check | Result |
 |---|---|
@@ -178,18 +178,19 @@ The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is 
 | **Default decision rule** | Threshold **0.787**, margin 0.06, calibrated on *same-speaker dev* data. On the same-speaker *test* set (5 recordings): false accepts **4.6%** (target 5%; the global threshold from Phase 1 gave 12%), accepted 83.4%, wrong word **0.4%**. |
 | **Enrolment takes** (`npm run device:takes`) | Real people (Speech Commands: 19 people, 135 words said 9+ times; one word taught at a time; 10 random orders): the right word is accepted **83.1% / 86.0% / 88.0%** with 3 / 5 / 8 takes. Untaught words are accepted 0.9% of the time in all three, and enrolment asks to redo 5.2% / 2.8% / 2.0% of takes. The app asks for 8. |
 | **Model size** | 72,640 bytes of weights in flash: int8 convolution weights, int32 biases, float32 multipliers, int8 head. Activations: 2 × 32,000 bytes. |
-| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 717,943 bytes (11.0% of the app partition), of which about 50 KB are the screen fonts. Static RAM 77,104 bytes; the screen canvas takes 150 KB of PSRAM at startup. |
+| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 729,719 bytes (11.1% of the app partition), of which about 50 KB are the screen fonts. Static RAM 76,848 bytes; the screen canvas takes 150 KB of PSRAM at startup. |
+| **Speed on the Core2** (`bench`: 10 runs of a synthetic 1 s clip, 240 MHz) | **227 ms per clip**, within the < 250 ms budget: front end 40.3 ms, encoder 186.7 ms (first layer 73.6 ms). Before the encoder's loops were reordered to work one output position at a time (same results bit for bit): 704.9 ms, of which 433.5 ms in the first layer. |
+| **Memory on the Core2** (`mem`, idle) | Internal RAM free 181,208 bytes (lowest ever 162,912, largest block 51,188); PSRAM free 3,988,340 bytes. The two 32,000-byte activation buffers are in internal RAM. |
 
 ### 7.2 Still to measure on the Core2
 
-These need the device plugged in. **None of them has been measured yet**, and no number here should be read as one.
+These need the device plugged in and a person speaking. **None of them has been measured yet**, and no number here should be read as one.
 
-- [ ] Latency per 1 s clip, front end and encoder (`bench`), against the < 250 ms budget
-- [ ] Internal RAM, PSRAM, minimum free heap (`mem`)
+- [x] Latency per 1 s clip and memory: measured, see 7.1
 - [ ] The Jabba-dabba demo: enrol, recognise, reject an unenrolled word
-- [ ] Enrolments survive a power cycle
+- [ ] Enrolments survive a power cycle (they survived restarts and repeated reflashing; unplugged power not yet tried)
 - [ ] Accuracy on the Core2 microphone (`npm run device:record`, then evaluation with the exact engine)
-- [ ] If latency is over budget: ESP-NN kernels for the 1×1 and depthwise layers
+- [ ] Real recordings through Listen: the JSON events print the time per word (`bench` uses a synthetic clip, and skipping zero inputs makes the time depend a little on the sound)
 
 ## 8. Known limits
 

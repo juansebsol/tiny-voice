@@ -13,7 +13,7 @@ How it works: a small neural network (about 64k weights, roughly 64 KB as int8) 
 | [docs/DEVICE.md](docs/DEVICE.md) | Phase 2: the encoder on the Core2. int8 engine, flashing, enrolling "Jabba-dabba", measuring |
 | [docs/TRAINING.md](docs/TRAINING.md) | The original fixed six-command classifier (Edge Impulse). Kept as a baseline. |
 
-**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Phase 2 (on the Core2) is built and verified on the Mac: the C++ int8 engine matches TypeScript bit for bit, and the firmware builds. On-device measurements are next ([docs/DEVICE.md](docs/DEVICE.md)).
+**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Phase 2 (on the Core2) runs on the device: the C++ int8 engine matches TypeScript bit for bit, and recognising a word takes 227 ms on the Core2 (measured). Accuracy through the Core2's own microphone is next ([docs/DEVICE.md](docs/DEVICE.md)).
 
 ## Try it with your own voice
 

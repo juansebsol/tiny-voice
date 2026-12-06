@@ -153,6 +153,15 @@ function match(embedding: ArrayLike<number>, threshold = vocab.threshold, margin
   };
 }
 
+/** One line per Listen in the terminal (names and scores only, never audio), to see how it's doing over many tries. */
+function logListen(a: ReturnType<typeof analyzeRecording>, m: ReturnType<typeof match>) {
+  const d = m.decision;
+  const verdict = d.status === "recognized" ? `✓ ${d.name}` : d.reason === "empty-vocabulary" ? "no words taught" : `Not sure (${d.reason === "low-similarity" ? "below threshold" : "too close to call"})`;
+  const top = [...m.scores].sort((x, y) => y.score - x.score).slice(0, 3).map((s) => `${s.name} ${s.score.toFixed(2)}`).join(", ");
+  const peakDb = 20 * Math.log10(a.peak + 1e-9);
+  console.log(`  listen: ${verdict}${top ? ` · scores ${top}` : ""} · peak ${peakDb.toFixed(0)} dB · window at ${(a.windowStart / DEVICE_SAMPLE_RATE).toFixed(2)} s`);
+}
+
 function publicInfo() {
   const fp = deviceFootprint(model);
   return {
@@ -201,7 +210,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (route === "POST /api/listen") {
     const { recording, resampleMs } = await readRecording(req, url);
     const a = analyzeRecording(model, recording);
-    return send(res, 200, { ...analysisJson(a), resampleMs, match: match(a.embedding) });
+    const m = match(a.embedding);
+    logListen(a, m);
+    return send(res, 200, { ...analysisJson(a), resampleMs, match: m });
   }
   // Re-decide earlier recordings with other settings (the sliders) or after the vocabulary changed.
   if (route === "POST /api/match") {
@@ -233,6 +244,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const word: Word = { id: nextId(), name, takes: takes.length, prototype: Array.from(prototype), created: new Date().toISOString() };
     vocab.words.push(word);
     saveVocabulary();
+    console.log(`  learned "${name}" from ${takes.length} takes (${vocab.words.length} word(s) now)`);
     return send(res, 200, publicInfo());
   }
   if (req.method === "DELETE" && url.pathname.startsWith("/api/words/")) {

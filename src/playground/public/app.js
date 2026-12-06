@@ -3,13 +3,19 @@
 
 const $ = (id) => document.getElementById(id);
 const RECORD_SECONDS = 1.5;
+// A laptop's microphones sit next to its keyboard and trackpad, so the click that starts a recording
+// can be louder than your voice. The model scales each clip to its loudest moment, so a click in the
+// recording makes the word itself look faint. Measured with synthetic speech: a click as loud as the
+// word drops the right word's score from 0.95 to 0.86, and 3× as loud to 0.80, with "Not sure" on
+// 6 of 16 words. So recording starts only once the click is over (the Core2's touch button is silent).
+const SETTLE_SECONDS = 0.25;
 const RING = 339.3; // circumference of the progress ring
 const QUIZ_LENGTH = 20;
 
 const state = {
   info: null,
   mic: null, // { ctx, stream, rate }
-  capture: null, // { buf, n, resolve }
+  capture: null, // { buf, n, skip, resolve }
   level: 0,
   busy: false,
   enrol: null, // { takes: (analysis|null)[], check }
@@ -63,7 +69,7 @@ async function startMic() {
     $("micButton").classList.remove("primary");
     $("listenButton").disabled = false;
     $("micNote").textContent = `Recording at ${ctx.sampleRate / 1000} kHz, converted to 16 kHz like the Core2. Audio is processed in memory and never saved.`;
-    if (!state.last) setVerdict("", state.info.words.length ? "Press Listen and say a word" : "Teach it a word first", state.info.words.length ? "Or press Space. You have 1.5 seconds." : "Press “+ Teach a word” on the left.");
+    if (!state.last) setVerdict("", state.info.words.length ? "Press Listen and say a word" : "Teach it a word first", state.info.words.length ? "One of the words you taught it: it knows no others. Or press Space. You have 1.5 seconds." : "It knows no words until you teach it some. Press “+ Teach a word” on the left.");
     renderEnrol();
   } catch (err) {
     $("micNote").textContent = `This browser blocked the microphone (${err.message}). Open ${location.origin} in Chrome or Safari and allow the microphone.`;
@@ -81,8 +87,16 @@ function onAudio(chunk) {
 
   const c = state.capture;
   if (c) {
-    const take = Math.min(chunk.length, c.buf.length - c.n);
-    c.buf.set(chunk.subarray(0, take), c.n);
+    // Drop the first SETTLE_SECONDS: they hold the click that started the recording (and, because
+    // audio arrives in chunks, a little from just before it).
+    let data = chunk;
+    if (c.skip > 0) {
+      const drop = Math.min(c.skip, data.length);
+      c.skip -= drop;
+      data = data.subarray(drop);
+    }
+    const take = Math.min(data.length, c.buf.length - c.n);
+    c.buf.set(data.subarray(0, take), c.n);
     c.n += take;
     if (c.n >= c.buf.length) {
       state.capture = null;
@@ -91,17 +105,23 @@ function onAudio(chunk) {
   }
 }
 
-/** Records exactly 1.5 s, like a press of the Core2's button. */
+/** Records exactly 1.5 s, like a press of the Core2's button, starting once the click is over. */
 async function record() {
   await state.mic.ctx.resume();
-  const length = Math.round(state.mic.rate * RECORD_SECONDS);
-  const done = new Promise((resolve) => (state.capture = { buf: new Float32Array(length), n: 0, resolve }));
+  const rate = state.mic.rate;
+  const length = Math.round(rate * RECORD_SECONDS);
+  const done = new Promise((resolve) => (state.capture = { buf: new Float32Array(length), n: 0, skip: Math.round(rate * SETTLE_SECONDS), resolve }));
   const ring = $("ringFg");
   const button = $("listenButton");
-  button.classList.add("recording");
-  $("listenLabel").textContent = "Speak";
+  $("listenLabel").textContent = "…";
   const tick = () => {
     if (!state.capture) return;
+    // "Speak" appears only when samples are really being kept, so you never talk into the skipped part.
+    if (state.capture.skip <= 0 && !button.classList.contains("recording")) {
+      button.classList.add("recording");
+      $("listenLabel").textContent = "Speak";
+      if (state.enrol) $("takeButton").textContent = "Speak now…";
+    }
     ring.style.strokeDashoffset = String(RING * (1 - state.capture.n / state.capture.buf.length));
     requestAnimationFrame(tick);
   };
@@ -226,7 +246,12 @@ function renderMatch(m) {
   } else if (d.status === "recognized") {
     setVerdict("good", `✓ ${d.name}`, `Score ${f2(d.score)} is past the ${f2(m.threshold)} threshold${second ? ` and ${f2(d.margin)} ahead of “${second.name}”` : ""}.`);
   } else if (d.reason === "low-similarity") {
-    setVerdict("unsure", "Not sure", `Closest was “${d.name}” at ${f2(d.score)}, below the ${f2(m.threshold)} threshold: it doesn't sound enough like any word you taught it.`);
+    const known = sorted.length <= 5 ? ` (${sorted.map((s) => `“${s.name}”`).join(", ")})` : "";
+    setVerdict(
+      "unsure",
+      "Not sure",
+      `Closest was “${d.name}” at ${f2(d.score)}, below the ${f2(m.threshold)} threshold. It only knows the ${sorted.length} word${sorted.length === 1 ? "" : "s"} you taught it${known}: any other word should get “Not sure”.`,
+    );
   } else {
     setVerdict("unsure", "Not sure", `“${d.name}” (${f2(d.score)}) and “${second.name}” (${f2(second.score)}) are only ${f2(d.margin)} apart, less than the ${f2(m.margin)} margin, so it won't guess.`);
   }
@@ -271,8 +296,27 @@ function showAnalysis(a) {
   drawSpec($("spec"), a.features);
   drawEmbedding();
   const peakDb = 20 * Math.log10(a.peak + 1e-9);
-  $("waveNote").textContent = a.peak < 0.003 ? "very quiet: move closer" : a.peak > 0.98 ? "clipping: a bit further away" : `peak ${peakDb.toFixed(0)} dB`;
+  const problem = soundProblem(a);
+  $("waveNote").textContent = problem ?? `peak ${peakDb.toFixed(0)} dB`;
+  $("waveNote").style.color = problem ? "var(--warn)" : "";
   renderTiming();
+}
+
+/** Recording problems that make a word hard to recognise, or null. */
+function soundProblem(a) {
+  if (a.peak < 0.003) return "very quiet: move closer";
+  if (a.peak > 0.98) return "clipping: a bit further away";
+  // Still loud in the last 80 ms: the word probably ran past the end of the 1.5 s.
+  const tail = Math.round(a.rate * 0.08);
+  let peak = 0;
+  let tailPeak = 0;
+  for (let i = 0; i < a.samples.length; i++) {
+    const v = Math.abs(a.samples[i]);
+    peak = Math.max(peak, v);
+    if (i >= a.samples.length - tail) tailPeak = Math.max(tailPeak, v);
+  }
+  if (tailPeak > 0.3 * peak) return "cut off at the end: start sooner";
+  return null;
 }
 
 function renderTiming() {
@@ -392,7 +436,7 @@ async function recordTake(i) {
   if (state.busy) return;
   state.busy = true;
   $("takeButton").disabled = true;
-  $("takeButton").textContent = "Speak now…";
+  $("takeButton").textContent = "…";
   try {
     const samples = await record();
     const r = await postAudio("/api/analyze", samples, state.mic.rate);
@@ -587,15 +631,15 @@ $("resetRule").addEventListener("click", async () => {
 });
 $("quizButton").addEventListener("click", () => (state.quiz?.active ? stopQuiz() : startQuiz()));
 
-// Space is push-to-talk everywhere except while typing (a focused button must not also react to it).
+// Space records everywhere except while typing (a focused button must not also react to it).
+// It starts when you let go of the key, so neither the press nor the release is recorded.
 const typing = () => document.activeElement?.tagName === "INPUT" && document.activeElement.type !== "range";
-window.addEventListener("keyup", (e) => {
+window.addEventListener("keydown", (e) => {
   if (e.code === "Space" && !typing()) e.preventDefault();
 });
-window.addEventListener("keydown", (e) => {
+window.addEventListener("keyup", (e) => {
   if (e.code !== "Space" || typing()) return;
   e.preventDefault();
-  if (e.repeat) return;
   if (state.enrol && nextTake() >= 0) recordTake(nextTake());
   else listen();
 });

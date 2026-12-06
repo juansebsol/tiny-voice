@@ -119,26 +119,26 @@ Audio is processed in memory and never saved; taught words are stored as fingerp
 
 ## 5. Enrol "Jabba-dabba" and test it
 
-![The Core2 screens: first start, home with taught words, listening, recognised, not sure, choosing a name, teaching takes, the word list, delete confirmation](images/core2-ui.png)
+![The Core2 screens: first start, home with taught words, listening, recognised, not sure, typing a name, teaching takes, the word list, a word's menu](images/core2-ui.png)
 
 The three labels at the bottom of the screen sit over the touch buttons **[A] [B] [C]**; tapping a label works too.
 
-1. **[B] Teach** → press **[C] Next** until the slot shows *Jabba-dabba* → **[B] Choose**.
+1. **[B] Teach** → type *Jabba-dabba* on the touchscreen keyboard (**123** for digits and symbols) → **[C] Done**. The name is only the label: the device learns whatever sound you say in the takes.
 2. For each of the 8 takes: press **[A] Record**, then say "Jabba-dabba" normally within 1.5 s. The ring around the microphone grows with your voice, so you can see it hears you.
    - If one take sounds different from the others (consistency below 0.55), the device asks you to redo it.
    - If the new name sounds too much like an existing one (similarity ≥ 0.85), it warns you before saving.
-3. Enrol two or three more names the same way (e.g. *Tower fan*, *Coffee machine*).
+3. Enrol two or three more names the same way (e.g. *Tower fan*, *Coffee machine*). It holds up to 32; past 20, similar words get mixed up more often (closed-set 93% at 10 words, 88% at 20, 80% at 50: [ENCODER.md §7.3](ENCODER.md#73-who-is-speaking-how-many-names-and-invented-words)).
 4. **[A] Listen** and say one of them. The screen shows the name, its score against the threshold, the lead over the runner-up and the processing time. Saying something you never enrolled should give **Not sure**, with the closest word and which rule it failed.
 5. Power-cycle the Core2: the names are still there (stored in flash, checksummed).
-6. **[C] Words** lists the taught words; **[B] Delete** asks first (**[C]** deletes, **[A]** keeps).
+6. **[C] Words** lists the taught words (**[C]** next, or tap one). **[B] Open** → **Rename** (keyboard), **Teach again** (8 new takes, same ID) or **Delete** (asks first: **[C]** deletes, **[A]** keeps).
 
 Serial commands (type `help`):
 
 | Command | What it does |
 |---|---|
-| `list` / `slots` | Enrolled names / the 8 name slots |
-| `name 4 Zorblax` | Renames slot 4 (then enrol it) |
-| `delete device_004` / `clear` | Removes one name / all names |
+| `list` | Taught words: ID, name, takes; and the decision rule |
+| `name word_004 Zorblax` | Renames a taught word (the sound stays, only the label changes) |
+| `delete word_004` / `clear` | Removes one word / all words |
 | `threshold 0.75` / `margin 0.08` | Changes the decision rule (saved in flash) |
 | `bench` | Measures front-end and encoder time (per layer) on synthetic audio, plus memory |
 | `mem` | Free internal RAM and PSRAM |
@@ -193,7 +193,7 @@ These need the device plugged in. **None of them has been measured yet**, and no
 
 ## 8. Known limits
 
-- **Names come from 8 fixed slots** with editable labels (serial `name`). Typing a name on the touchscreen comes with the app integration (Phase 5).
+- **Each word gets an ID** (`word_001`, `word_002`, …) that is never reused, even after a delete, so the home-automation app (Phase 5) can map IDs to devices. Words taught with the first firmware keep their `device_00N` IDs.
 - **One word or short phrase per command.** Action + name ("turn on Jabba-dabba") is Phase 3 (staged) and Phase 4 (one breath).
 - **Push-to-talk only;** no wake word (deliberately, to avoid false triggers).
 - **Up to 32 names** in this storage format (about 9 KB in flash). 100 names would use int8 prototypes or a larger NVS partition.

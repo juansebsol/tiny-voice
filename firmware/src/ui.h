@@ -3,7 +3,8 @@
 // Every screen is drawn into a full-screen canvas in PSRAM and sent to the
 // display in one go, so nothing flickers. The three labels at the bottom sit
 // right above the Core2's touch buttons A, B and C, and tapping a label works
-// like the button under it.
+// like the button under it. Above the labels, the touchscreen is used for the
+// keyboard and for tapping rows in lists.
 //
 // Serial `shot` sends what is on screen to the Mac (npm run device:screenshot),
 // and `ui <screen>` draws any screen with sample data, so the UI can be checked
@@ -12,7 +13,14 @@
 
 #include <Arduino.h>
 
+#include <functional>
+
 namespace ui {
+
+/** Longest name the keyboard accepts: it still fits the screens that show it. */
+constexpr int kMaxNameChars = 24;
+/** Touches at or below this y are the A/B/C buttons, not taps on the screen. */
+constexpr int kContentBottom = 202;
 
 struct Word {
   const char* name;
@@ -35,16 +43,26 @@ void recognized(const char* name, float score, float threshold, float margin, fl
 void notSure(bool ambiguous, const char* closest, float score, float threshold, float margin, float minMargin, float ms);
 
 // Teaching a word
-void pickSlot(const char* name, int slot, int slotCount, const bool* taught);
+/** A touchscreen keyboard for a name. `value` holds the starting text and receives the result,
+ *  spaces trimmed. `check` returns a short problem to show (Done is refused) or nullptr.
+ *  [A] cancels (returns false), [C] is Done. Runs until one of them. */
+bool editText(const char* chip, char* value, size_t capacity, const std::function<const char*(const char*)>& check);
 void takePrompt(const char* name, int done, int total);
 void tooQuiet();
 void redoTake(int take, float consistency);
 void similarName(const char* other, float similarity);
 void vocabularyFull();
-void saved(const char* name);
+/** `count` words taught now: past 20 it adds a note that mix-ups get more likely. */
+void saved(const char* name, int count);
 
 // Managing words
 void words(const Word* words, int count, int selected);
+/** The word a tap at (x, y) lands on in `words`, or -1. */
+int wordsHit(int count, int selected, int x, int y);
+/** Rename / Teach again / Delete for one word. */
+void wordActions(const char* name, const char* id, int takes, int selected);
+/** The action a tap at (x, y) lands on (0, 1, 2), or -1. */
+int actionsHit(int x, int y);
 void confirmDelete(const char* name);
 
 void outOfMemory();

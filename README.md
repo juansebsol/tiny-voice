@@ -2,9 +2,9 @@
 
 **An offline, embeddable voice recognition engine with user-expandable vocabulary for resource-constrained devices.**
 
-Add a device called "Jabba-dabba", say its name five times to the device, and control it by voice. No internet, no retraining, no reflashing. The first target is the **M5Stack Core2** (original ESP32, built-in microphone and touchscreen). Home automation is the reference application.
+Add a device called "Jabba-dabba", say its name eight times to the device, and control it by voice. No internet, no retraining, no reflashing. The first target is the **M5Stack Core2** (original ESP32, built-in microphone and touchscreen). Home automation is the reference application.
 
-How it works: a small neural network (about 64k weights, roughly 64 KB as int8) turns any spoken word into 64 numbers, an *embedding*. Recordings of the same word land close together, and different words land far apart. Enrolling a new name means storing the average of its five embeddings. Recognising one means finding the closest stored name, and answering "unknown" when nothing is close enough. The network's weights never change on the device.
+How it works: a small neural network (about 64k weights, roughly 64 KB as int8) turns any spoken word into 64 numbers, an *embedding*. Recordings of the same word land close together, and different words land far apart. Enrolling a new name means storing the average of its eight embeddings. Recognising one means finding the closest stored name, and answering "unknown" when nothing is close enough. The network's weights never change on the device.
 
 | Document | What's in it |
 |---|---|

@@ -8,7 +8,7 @@ namespace {
 constexpr int W = 320;
 constexpr int H = 240;
 constexpr int kTop = 34;       // content starts below the header
-constexpr int kBottom = 202;   // and ends above the button labels
+constexpr int kBottom = kContentBottom;  // and ends above the button labels (ui.h)
 constexpr int kButtonY = 221;  // centre line of the labels
 constexpr int kButtonX[3] = {53, 160, 267};  // over touch buttons A, B, C (thirds of the width)
 
@@ -93,17 +93,20 @@ void outlined(int x, int y, int w, int h, int r, uint32_t edge, uint32_t fill) {
 
 void clear() { g().fillScreen(kBg); }
 
+/** A rounded status chip at the right of the header. */
+void statusChip(const char* chip, uint32_t edge, uint32_t ink) {
+  const int w = widthOf(chip, kBody) + 20;
+  outlined(W - 10 - w, 5, w, 22, 11, edge, kCard);
+  text(chip, W - 10 - w / 2, 16, kBody, ink);
+}
+
 /** The brand mark and name on the left; an optional status chip on the right. */
 void header(const char* chip) {
   auto& d = g();
   static const int bars[] = {6, 14, 10, 5};
   for (int i = 0; i < 4; i++) d.fillSmoothRoundRect(14 + i * 5, 16 - bars[i] / 2, 3, bars[i], 1, kAccent);
   text("tiny-voice", 38, 16, kBodyBold, kInk, middle_left);
-  if (chip && *chip) {
-    const int w = widthOf(chip, kBody) + 20;
-    outlined(W - 10 - w, 5, w, 22, 11, kEdge, kCard);
-    text(chip, W - 10 - w / 2, 16, kBody, kInk2);
-  }
+  if (chip && *chip) statusChip(chip, kEdge, kInk2);
 }
 
 void pill(int cx, Button b) {
@@ -243,6 +246,105 @@ void drawListening() {
   d.fillSmoothRoundRect(70, 188, max(6, (int)(180 * constrain(live.fraction, 0.0f, 1.0f))), 6, 3, live.thinking ? kInk3 : kAccent);
 }
 
+// ---------------------------------------------------------------------------
+// Lists (words, word menu): layout shared by drawing and tap hit-testing
+
+constexpr int kWordsTop = kTop + 4, kWordRowH = 38, kVisibleWords = 4;
+constexpr int kActionTop = 92, kActionH = 36;
+
+// ---------------------------------------------------------------------------
+// Keyboard: 4 rows of 33 px between the name field and the button labels
+
+enum class KeyKind : uint8_t { kChar, kSpace, kShift, kBackspace, kPage };
+struct Key {
+  int16_t x, y, w;
+  KeyKind kind;
+  char ch;
+};
+constexpr int kKeyTop = 68, kKeyH = 33, kMaxKeys = 40;
+
+/** Letters (qwerty) or digits and symbols; the bottom row is the same on both. Names are ASCII: the fonts are. */
+int layoutKeys(bool symbols, Key* out) {
+  static const char* const kLetters[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+  static const char* const kSymbols[3] = {"1234567890", "&.,!?()@#", "+=/_:;*"};
+  const char* const* rows = symbols ? kSymbols : kLetters;
+  int n = 0;
+  auto add = [&](int x, int row, int w, KeyKind kind, char ch) { out[n++] = {(int16_t)x, (int16_t)(kKeyTop + row * kKeyH), (int16_t)w, kind, ch}; };
+  for (int i = 0; rows[0][i]; i++) add(i * 32, 0, 32, KeyKind::kChar, rows[0][i]);
+  for (int i = 0; rows[1][i]; i++) add(16 + i * 32, 1, 32, KeyKind::kChar, rows[1][i]);
+  if (symbols) add(0, 2, 48, KeyKind::kChar, '%');
+  else add(0, 2, 48, KeyKind::kShift, 0);
+  for (int i = 0; rows[2][i]; i++) add(48 + i * 32, 2, 32, KeyKind::kChar, rows[2][i]);
+  add(272, 2, 48, KeyKind::kBackspace, 0);
+  add(0, 3, 64, KeyKind::kPage, 0);
+  add(64, 3, 160, KeyKind::kSpace, ' ');
+  add(224, 3, 48, KeyKind::kChar, '-');
+  add(272, 3, 48, KeyKind::kChar, '\'');
+  return n;
+}
+
+int keyAt(const Key* keys, int n, int x, int y) {
+  for (int i = 0; i < n; i++)
+    if (x >= keys[i].x && x < keys[i].x + keys[i].w && y >= keys[i].y && y < keys[i].y + kKeyH) return i;
+  return -1;
+}
+
+void drawKey(const Key& k, bool symbols, bool shift, bool pressed) {
+  auto& d = g();
+  const int x = k.x + 2, y = k.y + 2, w = k.w - 4, h = kKeyH - 4, cx = x + w / 2, cy = y + h / 2;
+  const bool letterLike = k.kind == KeyKind::kChar || k.kind == KeyKind::kSpace;
+  const bool on = k.kind == KeyKind::kShift && shift;
+  uint32_t edge = on ? kAccent : kEdge, fill = letterLike ? kCard : on ? kAccentSoft : kTrack, ink = letterLike ? kInk : on ? kAccent : kInk2;
+  if (pressed) edge = fill = kAccent, ink = kBg;
+  outlined(x, y, w, h, 6, edge, fill);
+  switch (k.kind) {
+    case KeyKind::kChar: {
+      const char s[2] = {shift && !symbols ? (char)toupper(k.ch) : k.ch, 0};
+      text(s, cx, cy, kLarge, ink);
+      break;
+    }
+    case KeyKind::kSpace:
+      text("space", cx, cy, kBody, pressed ? ink : kInk2);
+      break;
+    case KeyKind::kPage:
+      text(symbols ? "ABC" : "123", cx, cy, kBodyBold, ink);
+      break;
+    case KeyKind::kShift:  // an up arrow
+      d.fillTriangle(cx, cy - 8, cx - 8, cy, cx + 8, cy, ink);
+      d.fillRect(cx - 3, cy, 7, 7, ink);
+      break;
+    case KeyKind::kBackspace:  // a key shape pointing left, with an x in it
+      d.fillTriangle(cx - 11, cy, cx - 4, cy - 7, cx - 4, cy + 7, ink);
+      d.fillRect(cx - 4, cy - 7, 14, 15, ink);
+      d.drawWideLine(cx - 1, cy - 3, cx + 5, cy + 3, 1.0f, fill);
+      d.drawWideLine(cx - 1, cy + 3, cx + 5, cy - 3, 1.0f, fill);
+      break;
+  }
+}
+
+/** The name being typed, with a cursor; the end stays in view when it is longer than the field. */
+void drawField(const char* value, const char* problem) {
+  auto& d = g();
+  outlined(8, 35, 304, 30, 8, problem ? kBad : kAccent, kCard);
+  d.setClipRect(14, 37, 292, 26);
+  const int tw = *value ? widthOf(value, kLarge) : 0;
+  const int x = tw > 280 ? 18 + 280 - tw : 18;
+  if (*value) text(value, x, 50, kLarge, kInk, middle_left);
+  else text("Type a name", 24, 50, kLarge, kInk3, middle_left);
+  d.fillRect(*value ? x + tw + 2 : 18, 41, 2, 18, kAccent);
+  d.clearClipRect();
+}
+
+void drawKeyboard(const char* chip, const char* value, const char* problem, bool symbols, bool shift, int pressed, const Key* keys, int n) {
+  clear();
+  header(problem ? nullptr : chip);
+  if (problem) statusChip(problem, kBad, kBad);
+  drawField(value, problem);
+  for (int i = 0; i < n; i++) drawKey(keys[i], symbols, shift, i == pressed);
+  footer(normal("Cancel"), kNoButton, *value ? primary("Done") : dim("Done"));
+  push();
+}
+
 constexpr Word kSampleWords[] = {{"Jabba-dabba", 8}, {"Tower fan", 8}, {"Coffee machine", 8}, {"Desk lamp", 8}, {"Bedroom lights", 8}, {"Heater", 8}};
 
 }  // namespace
@@ -266,7 +368,7 @@ void home(const Word* words, int count) {
   if (count == 0) {
     icon(Tone::kAccent, 160, 82, 30, nullptr);
     text("Teach it a word", 160, 138, kHeading, kInk);
-    text("Press Teach, pick a name,", 160, 164, kBody, kInk2);
+    text("Press Teach, type a name,", 160, 164, kBody, kInk2);
     text("then say it 8 times.", 160, 184, kBody, kInk2);
     footer(dim("Listen"), primary("Teach"), dim("Words"));
   } else {
@@ -347,24 +449,110 @@ void notSure(bool ambiguous, const char* closest, float score, float threshold, 
   push();
 }
 
-void pickSlot(const char* name, int slot, int slotCount, const bool* taught) {
-  clear();
-  char line[48];
-  snprintf(line, sizeof(line), "slot %d of %d", slot + 1, slotCount);
-  header(line);
-  text("Which name?", 160, 48, kBody, kInk2);
-  outlined(24, 62, 272, 78, 14, kEdge, kCard);
-  text(name, 160, 92, fit(name, 250, {kTitle, kHeading, kBodyBold}), kInk);
-  text(taught[slot] ? "taught (teach again to replace)" : "not taught yet", 160, 122, kBody, taught[slot] ? kGood : kInk3);
-  for (int i = 0; i < slotCount; i++) {
-    const int x = 160 + (int)((i - (slotCount - 1) / 2.0f) * 20);
-    if (i == slot) g().fillSmoothCircle(x, 158, 5, kAccent);
-    else g().fillSmoothCircle(x, 158, taught[i] ? 4 : 3, taught[i] ? kGood : kEdge);
+bool editText(const char* chip, char* value, size_t capacity, const std::function<const char*(const char*)>& check) {
+  const size_t limit = min(capacity - 1, (size_t)kMaxNameChars);
+  value[limit] = 0;
+  bool symbols = false;
+  bool shift = value[0] == 0;  // a new name starts with a capital
+  const char* problem = nullptr;
+  Key keys[kMaxKeys];
+  int n = layoutKeys(symbols, keys);
+  int lit = -1;                // key drawn as pressed, briefly
+  uint32_t litAt = 0;
+  int held = -1;               // key under the finger (backspace repeats while held)
+  uint32_t heldAt = 0, repeatedAt = 0;
+  auto redraw = [&] { drawKeyboard(chip, value, problem, symbols, shift, lit, keys, n); };
+  auto press = [&](const Key& k) {
+    const size_t len = strlen(value);
+    switch (k.kind) {
+      case KeyKind::kChar:
+      case KeyKind::kSpace:
+        if (k.ch == ' ' && (len == 0 || value[len - 1] == ' ')) break;  // no leading or double spaces
+        if (len >= limit) break;
+        value[len] = shift && !symbols ? (char)toupper(k.ch) : k.ch;
+        value[len + 1] = 0;
+        if (k.kind == KeyKind::kChar && !symbols) shift = false;
+        break;
+      case KeyKind::kShift:
+        shift = !shift;
+        break;
+      case KeyKind::kBackspace:
+        if (len) value[len - 1] = 0;
+        if (len <= 1) shift = true;
+        break;
+      case KeyKind::kPage:
+        symbols = !symbols;
+        n = layoutKeys(symbols, keys);
+        break;
+    }
+    problem = nullptr;
+  };
+  redraw();
+  while (true) {
+    M5.update();
+    if (M5.BtnA.wasPressed()) return false;
+    if (M5.BtnC.wasPressed()) {
+      // Trim spaces at the ends, then check.
+      size_t len = strlen(value);
+      while (len && value[len - 1] == ' ') value[--len] = 0;
+      problem = !*value ? "type a name first" : check ? check(value) : nullptr;
+      if (!problem) return true;
+      redraw();
+    }
+    const uint32_t now = millis();
+    if (M5.Touch.getCount() > 0) {
+      const auto& t = M5.Touch.getDetail(0);
+      if (t.wasPressed() && t.y < kBottom) {
+        const int k = keyAt(keys, n, t.x, t.y);
+        if (k >= 0) {
+          press(keys[k]);
+          lit = held = k;
+          litAt = heldAt = repeatedAt = now;
+          redraw();
+        }
+      } else if (t.isPressed() && held >= 0 && keys[held].kind == KeyKind::kBackspace && now - heldAt > 450 && now - repeatedAt > 70) {
+        press(keys[held]);
+        lit = held;
+        litAt = repeatedAt = now;
+        redraw();
+      }
+    } else {
+      held = -1;
+    }
+    if (lit >= 0 && held < 0 && now - litAt > 90) {
+      lit = -1;
+      redraw();
+    }
+    M5.delay(5);
   }
-  snprintf(line, sizeof(line), "Rename over USB: name %d ...", slot + 1);
-  text(line, 160, 184, kBody, kInk3);
+}
+
+void wordActions(const char* name, const char* id, int takes, int selected) {
+  clear();
+  header(id);
+  text(name, 160, 52, fit(name, 296, {kTitle, kHeading, kBodyBold}), kInk);
+  char line[32];
+  snprintf(line, sizeof(line), "taught with %d takes", takes);
+  text(line, 160, 78, kBody, kInk3);
+  static const char* const labels[3] = {"Rename", "Teach again", "Delete"};
+  static const char* const hints[3] = {"type a new name", "8 new takes", "asks first"};
+  for (int i = 0; i < 3; i++) {
+    const int y = kActionTop + i * kActionH, mid = y + (kActionH - 4) / 2;
+    const bool on = i == selected;
+    if (on) {
+      g().fillSmoothRoundRect(12, y, 296, kActionH - 4, 10, kAccentSoft);
+      g().fillSmoothRoundRect(12, y + 7, 4, kActionH - 18, 2, kAccent);
+    }
+    text(labels[i], 26, mid, on ? kHeading : kLarge, i == 2 ? kBad : on ? kInk : kInk2, middle_left);
+    text(hints[i], 296, mid, kBody, kInk3, middle_right);
+  }
   footer(normal("Back"), primary("Choose"), normal("Next"));
   push();
+}
+
+int actionsHit(int x, int y) {
+  if (y < kActionTop || y >= kActionTop + 3 * kActionH) return -1;
+  return (y - kActionTop) / kActionH;
 }
 
 void takePrompt(const char* name, int done, int total) {
@@ -410,35 +598,44 @@ void similarName(const char* other, float similarity) {
 }
 
 void vocabularyFull() {
-  message(Tone::kBad, "!", "No room left", "Delete a word first.", nullptr, normal("Listen"), normal("Teach"), primary("Words"));
+  message(Tone::kBad, "!", "No room left", "It holds 32 words.", "Delete one in Words first.", normal("Listen"), dim("Teach"), primary("Words"));
 }
 
-void saved(const char* name) {
+void saved(const char* name, int count) {
   char line[48];
   snprintf(line, sizeof(line), "\"%s\" is ready.", name);
-  message(Tone::kGood, nullptr, "Saved", line, "Press Listen and say it.", primary("Listen"), normal("Teach"), normal("Words"));
+  // Measured: closed-set accuracy falls from 93% at 10 words to 88% at 20 and 80% at 50 (docs/ENCODER.md §7.3).
+  const char* tip = count > 20 ? "20+ words: mix-ups get more likely." : "Press Listen and say it.";
+  message(Tone::kGood, nullptr, "Saved", line, tip, primary("Listen"), normal("Teach"), normal("Words"));
 }
+
+int firstVisibleWord(int count, int selected) { return constrain(selected - 1, 0, max(0, count - kVisibleWords)); }
 
 void words(const Word* words, int count, int selected) {
   clear();
   char line[24];
   snprintf(line, sizeof(line), "%d of %d", selected + 1, count);
   header(line);
-  const int rowH = 38, top = kTop + 4, visible = 4;
-  const int first = constrain(selected - 1, 0, max(0, count - visible));
-  for (int i = first; i < min(count, first + visible); i++) {
-    const int y = top + (i - first) * rowH, mid = y + (rowH - 4) / 2;
+  const int first = firstVisibleWord(count, selected);
+  for (int i = first; i < min(count, first + kVisibleWords); i++) {
+    const int y = kWordsTop + (i - first) * kWordRowH, mid = y + (kWordRowH - 4) / 2;
     const bool on = i == selected;
     if (on) {
-      g().fillSmoothRoundRect(12, y, 296, rowH - 4, 10, kAccentSoft);
-      g().fillSmoothRoundRect(12, y + 7, 4, rowH - 18, 2, kAccent);
+      g().fillSmoothRoundRect(12, y, 296, kWordRowH - 4, 10, kAccentSoft);
+      g().fillSmoothRoundRect(12, y + 7, 4, kWordRowH - 18, 2, kAccent);
     }
     text(words[i].name, 26, mid, on ? fit(words[i].name, 200, {kHeading, kBodyBold}) : fit(words[i].name, 200, {kLarge, kBody}), on ? kInk : kInk2, middle_left);
     snprintf(line, sizeof(line), "%d takes", words[i].takes);
     text(line, 296, mid, kBody, kInk3, middle_right);
   }
-  footer(normal("Back"), normal("Delete"), normal("Next"));
+  footer(normal("Back"), primary("Open"), normal("Next"));
   push();
+}
+
+int wordsHit(int count, int selected, int x, int y) {
+  if (y < kWordsTop || y >= kWordsTop + kVisibleWords * kWordRowH) return -1;
+  const int i = firstVisibleWord(count, selected) + (y - kWordsTop) / kWordRowH;
+  return i < count ? i : -1;
 }
 
 void confirmDelete(const char* name) {
@@ -449,12 +646,18 @@ void confirmDelete(const char* name) {
 
 void outOfMemory() { message(Tone::kBad, "!", "Out of memory", "The engine couldn't start.", nullptr, kNoButton, kNoButton, kNoButton); }
 
-const char* const kPreviewNames = "sample-home empty nowords listening thinking recognized notsure ambiguous pick takes quiet redo similar full saved words delete";
+const char* const kPreviewNames =
+    "sample-home empty nowords listening thinking recognized notsure ambiguous keyboard symbols taken takes quiet redo similar full saved saved-many words actions delete";
 
 bool preview(const char* name) {
   const String s(name);
-  static const bool taught[8] = {false, true, false, true, false, false, true, false};
+  Key keys[kMaxKeys];
   if (s == "sample-home") home(kSampleWords, 6);
+  else if (s == "keyboard") drawKeyboard("new word", "Jabba-dab", nullptr, false, false, 14, keys, layoutKeys(false, keys));
+  else if (s == "symbols") drawKeyboard("new word", "Lamp", nullptr, true, false, -1, keys, layoutKeys(true, keys));
+  else if (s == "taken") drawKeyboard("new word", "Tower fan", "already taught", false, false, -1, keys, layoutKeys(false, keys));
+  else if (s == "actions") wordActions("Jabba-dabba", "word_004", 8, 0);
+  else if (s == "saved-many") saved("Jabba-dabba", 21);
   else if (s == "empty") home(nullptr, 0);
   else if (s == "nowords") noWords();
   else if (s == "listening") listening("Listening", "Say one of your words"), listeningProgress(0.45f, 0.12f);
@@ -462,13 +665,12 @@ bool preview(const char* name) {
   else if (s == "recognized") recognized("Jabba-dabba", 0.93f, 0.787f, 0.21f, 142);
   else if (s == "notsure") notSure(false, "Tower fan", 0.52f, 0.787f, 0.18f, 0.06f, 139);
   else if (s == "ambiguous") notSure(true, "Desk lamp", 0.81f, 0.787f, 0.02f, 0.06f, 141);
-  else if (s == "pick") pickSlot("Jabba-dabba", 3, 8, taught);
   else if (s == "takes") takePrompt("Jabba-dabba", 3, 8);
   else if (s == "quiet") tooQuiet();
   else if (s == "redo") redoTake(4, 0.41f);
   else if (s == "similar") similarName("Desk lamp", 0.88f);
   else if (s == "full") vocabularyFull();
-  else if (s == "saved") saved("Jabba-dabba");
+  else if (s == "saved") saved("Jabba-dabba", 3);
   else if (s == "words") words(kSampleWords, 6, 1);
   else if (s == "delete") confirmDelete("Jabba-dabba");
   else return false;

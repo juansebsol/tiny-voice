@@ -1,9 +1,14 @@
-// tiny-voice on the M5Stack Core2 (original ESP32): enrol new names by voice, then recognise them.
+// tiny-voice on the M5Stack Core2 (original ESP32): teach it any word by voice, then recognise it.
 // Everything runs on the device: no network, no retraining, no reflashing to add a word.
 //
 //   [A] Listen   press, then say a taught word within 1.5 s
-//   [B] Teach    pick a name slot ([C] next, [B] choose), then say it 8 times
-//   [C] Words    step through taught words; [B] deletes the one shown (after a confirm)
+//   [B] Teach    type a name on the touchscreen, then say the word 8 times (up to 32 words)
+//   [C] Words    step through taught words ([C] next, or tap one); [B] opens it:
+//                rename, teach again, or delete (after a confirm)
+//
+// Each word gets a stable ID (word_001, word_002, ...; never reused) that the
+// home-automation app will act on. The name is only what the screen shows: the
+// device learns the sound you say, whatever you call it.
 //
 // The screens are in ui.cpp. Serial (115200 baud), one command per line; `help`
 // lists them. Every recognition is also printed as a JSON event, the format the
@@ -30,18 +35,7 @@ static constexpr int kEnrolTakes = 8;
 static constexpr float kMinTakeConsistency = 0.55f;
 // Warn when a new name's prototype is this close to an existing one: it will often be "ambiguous".
 static constexpr float kConfusableSimilarity = 0.85f;
-
-struct Slot {
-  const char* id;     // stable device ID the application acts on
-  char name[tv::kMaxNameLength];
-};
-// Until the home-automation integration (Phase 5), names come from fixed slots.
-// Rename a slot over serial: `name 4 Zorblax`.
-static Slot slots[] = {
-    {"device_001", "Bedroom lights"}, {"device_002", "Tower fan"}, {"device_003", "Coffee machine"}, {"device_004", "Jabba-dabba"},
-    {"device_005", "Desk lamp"},      {"device_006", "Kitchen"},   {"device_007", "Heater"},         {"device_008", "Television"},
-};
-static constexpr int kSlotCount = sizeof(slots) / sizeof(slots[0]);
+static_assert(ui::kMaxNameChars < tv::kMaxNameLength, "names must fit the vocabulary entry");
 
 // ---------------------------------------------------------------------------
 // State
@@ -73,12 +67,37 @@ static void homeScreen() {
 }
 
 // ---------------------------------------------------------------------------
-// Storage (NVS flash): the vocabulary blob plus slot names
+// Storage (NVS flash): the vocabulary blob (IDs, names, prototypes), the ID counter, the decision rule
 
 static void saveVocabulary() {
   static uint8_t blob[tv::Vocabulary::serializedSize(tv::kMaxEntries)];
   const size_t n = vocab.serialize(blob, sizeof(blob));
   prefs.putBytes("vocab", blob, n);
+}
+
+// IDs are word_001, word_002, ...: the counter lives in flash, so a deleted word's ID is never
+// handed to a new word (the home-automation app may still have it mapped to a device).
+static void nextWordId(char* id) {
+  int n = max(1, (int)prefs.getUInt("nextWord", 1));
+  do snprintf(id, tv::kMaxIdLength, "word_%03d", n++);
+  while (vocab.find(id) >= 0);
+}
+static void wordIdUsed(const char* id) {
+  if (strncmp(id, "word_", 5) == 0) prefs.putUInt("nextWord", max((int)prefs.getUInt("nextWord", 1), atoi(id + 5) + 1));
+}
+
+/** Why `name` can't be used (another word already has it, ignoring case), or nullptr. */
+static const char* nameProblem(const char* name, const char* selfId) {
+  for (int i = 0; i < vocab.size(); i++)
+    if (strcasecmp(vocab.at(i).name, name) == 0 && (!selfId || strcmp(vocab.at(i).id, selfId) != 0)) return "already taught";
+  return nullptr;
+}
+
+static void renameWord(int index, const char* name) {
+  const tv::Entry e = vocab.at(index);  // a copy: put() writes over the entry
+  vocab.put(e.id, name, e.prototype, e.takes);
+  saveVocabulary();
+  Serial.printf("Renamed %s (%s) to %s\n", e.name, e.id, name);
 }
 
 static void loadState() {
@@ -92,11 +111,11 @@ static void loadState() {
       Serial.println("Stored vocabulary is invalid or from another model: starting empty");
     }
   }
-  for (int i = 0; i < kSlotCount; i++) {
+  // Slot labels from the first firmware are gone: taught words keep their own names and IDs.
+  for (int i = 0; i < 8; i++) {
     char key[8];
     snprintf(key, sizeof(key), "slot%d", i);
-    String name = prefs.getString(key, "");
-    if (name.length()) strlcpy(slots[i].name, name.c_str(), sizeof(slots[i].name));
+    if (prefs.isKey(key)) prefs.remove(key);
   }
   threshold = prefs.getFloat("threshold", tv::kDefaultThreshold);
   minMargin = prefs.getFloat("margin", tv::kDefaultMargin);
@@ -209,26 +228,9 @@ static bool waitForButton(bool* cancelled) {
   }
 }
 
-static void enrol() {
-  // 1. Choose a slot.
-  int slot = 0;
-  while (true) {
-    bool taught[kSlotCount];
-    for (int i = 0; i < kSlotCount; i++) taught[i] = vocab.find(slots[i].id) >= 0;
-    ui::pickSlot(slots[slot].name, slot, kSlotCount, taught);
-    while (true) {
-      M5.update();
-      if (M5.BtnA.wasPressed()) return homeScreen();
-      if (M5.BtnC.wasPressed()) {
-        slot = (slot + 1) % kSlotCount;
-        break;
-      }
-      if (M5.BtnB.wasPressed()) goto record;
-      M5.delay(10);
-    }
-  }
-record:
-  const char* name = slots[slot].name;
+// Records the takes for word `id` called `name` (new, or taught again), then saves it.
+// Ends on the Saved screen, or the home screen if cancelled.
+static void teach(const char* id, const char* name) {
   static float takes[kEnrolTakes * tv::kEmbeddingDim];
   bool cancelled = false;
   // 2. Record the takes; 3. re-record any take that doesn't match the others.
@@ -273,35 +275,83 @@ record:
   float prototype[tv::kEmbeddingDim];
   tv::buildPrototype(takes, kEnrolTakes, prototype);
   float similarity = 0;
-  const int close = vocab.closest(prototype, &similarity, slots[slot].id);
+  const int close = vocab.closest(prototype, &similarity, id);
   if (close >= 0 && similarity >= kConfusableSimilarity) {
     ui::similarName(vocab.at(close).name, similarity);
     if (!waitForButton(&cancelled)) return homeScreen();
   }
-  if (vocab.put(slots[slot].id, name, prototype, kEnrolTakes) < 0) {
+  if (vocab.put(id, name, prototype, kEnrolTakes) < 0) {
     ui::vocabularyFull();
     M5.delay(1500);
     return homeScreen();
   }
   saveVocabulary();
-  Serial.printf("Enrolled %s as %s (%d names)\n", name, slots[slot].id, vocab.size());
-  ui::saved(name);
+  wordIdUsed(id);
+  Serial.printf("Enrolled %s as %s (%d names)\n", name, id, vocab.size());
+  ui::saved(name, vocab.size());
+}
+
+// [B] Teach: type a name, then record it.
+static void teachNew() {
+  if (vocab.size() >= tv::kMaxEntries) {
+    ui::vocabularyFull();
+    M5.delay(2000);
+    return homeScreen();
+  }
+  char name[ui::kMaxNameChars + 1] = "";
+  if (!ui::editText("new word", name, sizeof(name), [](const char* s) { return nameProblem(s, nullptr); })) return homeScreen();
+  char id[tv::kMaxIdLength];
+  nextWordId(id);
+  teach(id, name);
 }
 
 // ---------------------------------------------------------------------------
 // Manage
 
-// Waits for A, B or C; returns 0, 1 or 2.
-static int nextButton() {
+// A button (0, 1, 2 for A, B, C) or a tap on the screen above the button labels (button -1, at x, y).
+struct Input {
+  int button;
+  int x, y;
+};
+static Input nextInput() {
   while (true) {
     M5.update();
-    if (M5.BtnA.wasPressed()) return 0;
-    if (M5.BtnB.wasPressed()) return 1;
-    if (M5.BtnC.wasPressed()) return 2;
+    if (M5.BtnA.wasPressed()) return {0, 0, 0};
+    if (M5.BtnB.wasPressed()) return {1, 0, 0};
+    if (M5.BtnC.wasPressed()) return {2, 0, 0};
+    if (M5.Touch.getCount() > 0) {
+      const auto& t = M5.Touch.getDetail(0);
+      if (t.wasPressed() && t.y < ui::kContentBottom) return {-1, t.x, t.y};
+    }
     M5.delay(10);
   }
 }
 
+static int nextButton() {
+  Input in;
+  while ((in = nextInput()).button < 0) {
+  }
+  return in.button;
+}
+
+enum class WordAction { kBack, kRename, kTeachAgain, kDelete };
+
+// Rename / Teach again / Delete for word `index`: [C] next, [B] choose, or tap one; [A] back.
+static WordAction wordMenu(int index) {
+  int selected = 0;
+  while (true) {
+    const tv::Entry& e = vocab.at(index);
+    ui::wordActions(e.name, e.id, e.takes, selected);
+    const Input in = nextInput();
+    if (in.button == 0) return WordAction::kBack;
+    if (in.button == 2) selected = (selected + 1) % 3;
+    if (in.button == 2 || (in.button < 0 && ui::actionsHit(in.x, in.y) < 0)) continue;
+    if (in.button < 0) selected = ui::actionsHit(in.x, in.y);
+    return selected == 0 ? WordAction::kRename : selected == 1 ? WordAction::kTeachAgain : WordAction::kDelete;
+  }
+}
+
+// [C] Words: the list ([C] next, or tap one; [B] open; [A] home).
 static void manage() {
   if (vocab.size() == 0) {
     ui::noWords();
@@ -311,22 +361,52 @@ static void manage() {
   int i = 0;
   while (true) {
     ui::Word words[tv::kMaxEntries];
-    ui::words(words, vocabWords(words), i);
-    const int b = nextButton();
-    if (b == 0) return homeScreen();
-    if (b == 2) i = (i + 1) % vocab.size();
-    if (b != 1) continue;
-    // Delete asks first; the confirm is on C, so pressing B twice can't delete by accident.
-    ui::confirmDelete(vocab.at(i).name);
-    int answer;
-    while ((answer = nextButton()) == 1) {
+    const int count = vocabWords(words);
+    ui::words(words, count, i);
+    const Input in = nextInput();
+    if (in.button == 0) return homeScreen();
+    if (in.button == 2) {
+      i = (i + 1) % count;
+      continue;
     }
-    if (answer == 0) continue;
-    Serial.printf("Deleted %s (%s)\n", vocab.at(i).name, vocab.at(i).id);
-    vocab.remove(vocab.at(i).id);
-    saveVocabulary();
-    if (vocab.size() == 0) return homeScreen();
-    i %= vocab.size();
+    if (in.button < 0) {
+      const int hit = ui::wordsHit(count, i, in.x, in.y);
+      if (hit < 0) continue;
+      i = hit;  // a tap selects and opens
+    }
+    switch (wordMenu(i)) {
+      case WordAction::kBack:
+        break;
+      case WordAction::kRename: {
+        char name[ui::kMaxNameChars + 1];
+        strlcpy(name, vocab.at(i).name, sizeof(name));
+        char id[tv::kMaxIdLength];
+        strlcpy(id, vocab.at(i).id, sizeof(id));
+        if (ui::editText("rename", name, sizeof(name), [&](const char* s) { return nameProblem(s, id); }) && strcmp(name, vocab.at(i).name) != 0)
+          renameWord(i, name);
+        break;
+      }
+      case WordAction::kTeachAgain: {
+        char name[tv::kMaxNameLength], id[tv::kMaxIdLength];  // copies: teach() replaces the entry
+        strlcpy(name, vocab.at(i).name, sizeof(name));
+        strlcpy(id, vocab.at(i).id, sizeof(id));
+        return teach(id, name);
+      }
+      case WordAction::kDelete: {
+        // Asks first; the confirm is on C, so pressing B twice can't delete by accident.
+        ui::confirmDelete(vocab.at(i).name);
+        int answer;
+        while ((answer = nextButton()) == 1) {
+        }
+        if (answer == 0) break;
+        Serial.printf("Deleted %s (%s)\n", vocab.at(i).name, vocab.at(i).id);
+        vocab.remove(vocab.at(i).id);
+        saveVocabulary();
+        if (vocab.size() == 0) return homeScreen();
+        i %= vocab.size();
+        break;
+      }
+    }
   }
 }
 
@@ -397,7 +477,7 @@ static void handleCommand(String line) {
   const String cmd = space < 0 ? line : line.substring(0, space);
   const String arg = space < 0 ? String() : line.substring(space + 1);
   if (cmd == "help") {
-    Serial.println("commands: list | slots | name <1-8> <text> | delete <device_id> | threshold <x> | margin <x> | bench | mem | rec <label> | clear | shot | ui <screen>");
+    Serial.println("commands: list | name <id> <new name> | delete <id> | clear | threshold <x> | margin <x> | bench | mem | rec <label> | shot | ui <screen>");
   } else if (cmd == "shot") {
     ui::screenshot(Serial);
   } else if (cmd == "ui") {
@@ -412,17 +492,17 @@ static void handleCommand(String line) {
   } else if (cmd == "list") {
     for (int i = 0; i < vocab.size(); i++) Serial.printf("  %s  %-24s %u takes\n", vocab.at(i).id, vocab.at(i).name, vocab.at(i).takes);
     Serial.printf("%d names; threshold %.3f, margin %.3f\n", vocab.size(), threshold, minMargin);
-  } else if (cmd == "slots") {
-    for (int i = 0; i < kSlotCount; i++) Serial.printf("  %d  %s  %s\n", i + 1, slots[i].id, slots[i].name);
   } else if (cmd == "name") {
+    // Renames a taught word: the sound stays, only the name on screen changes.
     const int sp = arg.indexOf(' ');
-    const int i = arg.substring(0, sp).toInt() - 1;
-    if (sp < 0 || i < 0 || i >= kSlotCount) return (void)Serial.println("usage: name <1-8> <text>");
-    strlcpy(slots[i].name, arg.substring(sp + 1).c_str(), sizeof(slots[i].name));
-    char key[8];
-    snprintf(key, sizeof(key), "slot%d", i);
-    prefs.putString(key, slots[i].name);
-    Serial.printf("slot %d is now \"%s\" (enrol it to use the new name)\n", i + 1, slots[i].name);
+    String name = sp < 0 ? String() : arg.substring(sp + 1);
+    name.trim();
+    const int i = sp < 0 ? -1 : vocab.find(arg.substring(0, sp).c_str());
+    if (i < 0 || !name.length()) return (void)Serial.println("usage: name <id> <new name>   (ids: list)");
+    if ((int)name.length() > ui::kMaxNameChars) return (void)Serial.printf("names are at most %d characters\n", ui::kMaxNameChars);
+    if (const char* problem = nameProblem(name.c_str(), vocab.at(i).id)) return (void)Serial.printf("can't: %s\n", problem);
+    renameWord(i, name.c_str());
+    homeScreen();
   } else if (cmd == "delete") {
     Serial.println(vocab.remove(arg.c_str()) ? "deleted" : "no such id");
     saveVocabulary();
@@ -475,7 +555,7 @@ void setup() {
 void loop() {
   M5.update();
   if (M5.BtnA.wasPressed()) listen();
-  else if (M5.BtnB.wasPressed()) enrol();
+  else if (M5.BtnB.wasPressed()) teachNew();
   else if (M5.BtnC.wasPressed()) manage();
   if (Serial.available()) handleCommand(Serial.readStringUntil('\n'));
   M5.delay(10);

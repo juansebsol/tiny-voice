@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use tiny-voice or its model, please credit it as below."
+title: "tiny-voice: an offline voice recognition engine with user-taught words for microcontrollers"
+abstract: >-
+  A 66k-weight int8 speech encoder and engine that learns new words from a few
+  recordings on the device, with no internet and no retraining. Runs on the
+  M5Stack Core2 (original ESP32).
+type: software
+authors:
+  - given-names: "Sebastian"
+    family-names: "Solano"
+    alias: "juansebsol"
+repository-code: "https://github.com/juansebsol/tiny-voice"
+license: Apache-2.0
+keywords:
+  - keyword spotting
+  - few-shot learning
+  - tinyml
+  - esp32
+  - speech recognition

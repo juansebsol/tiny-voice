@@ -103,7 +103,7 @@ models/encoder/<run>/ training runs: config, log, checkpoints, evaluation report
 
 ## Licenses and data provenance
 
-- This repository's code is yours to license. Choose a license before publishing (Apache-2.0 is consistent with the dependencies).
+- tiny-voice (code and trained model) is licensed under [Apache-2.0](LICENSE), © 2026 Sebastian Solano (juansebsol). If you redistribute it, changed or not, keep the [NOTICE](NOTICE) file with it. To cite it, use [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button).
 - **Google Speech Commands v2**: CC BY 4.0 (Warden 2018). **Multilingual Spoken Words Corpus**: CC BY 4.0 (Mazumder et al. 2021); its terms also forbid attempting to identify speakers, so only hashed speaker IDs are kept. Attribute both when publishing models or results.
 - Kokoro-82M and kokoro-js: Apache-2.0. phonemizer.js bundles eSpeak NG (GPL-3.0); we install it from npm and do not redistribute it.
 - TensorFlow.js: Apache-2.0. `webgpu` npm package: MIT, bundling Google's Dawn (BSD-3-Clause). Development tools only; nothing from them ships on the device.

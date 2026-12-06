@@ -1,0 +1,10 @@
+tiny-voice
+Copyright 2026 Sebastian Solano (juansebsol)
+https://github.com/juansebsol/tiny-voice
+
+This product includes software and a trained voice model developed by
+Sebastian Solano (juansebsol) as part of tiny-voice.
+
+The trained model was trained on the Multilingual Spoken Words Corpus
+(MLCommons, CC BY 4.0) and on background-noise recordings from Google
+Speech Commands v0.02 (CC BY 4.0).

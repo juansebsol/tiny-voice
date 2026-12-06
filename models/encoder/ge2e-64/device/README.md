@@ -188,7 +188,7 @@ Full write-up of the method and results: [docs/ENCODER.md](https://github.com/ju
 
 ## Licence and credits
 
-- This model and the tiny-voice code: Apache-2.0.
+- This model and the tiny-voice code: Apache-2.0, © 2026 Sebastian Solano ([juansebsol](https://github.com/juansebsol)). If you redistribute the model, changed or not, include the licence and the [NOTICE](https://github.com/juansebsol/tiny-voice/blob/main/NOTICE) file.
 - Training words: **Multilingual Spoken Words Corpus**, CC BY 4.0. Mazumder et al., *Multilingual Spoken Words Corpus*, NeurIPS 2021 Datasets and Benchmarks.
 - Evaluation and training noise: **Speech Commands v0.02**, CC BY 4.0. Warden, *Speech Commands: A Dataset for Limited-Vocabulary Speech Recognition*, arXiv:1804.03209, 2018.
 - Synthetic invented-name evaluation set (not training): generated with **Kokoro-82M**, Apache-2.0.

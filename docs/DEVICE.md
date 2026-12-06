@@ -54,7 +54,7 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | ↳ `tv_vocabulary.*` | Enrolled names with stable device IDs; versioned, checksummed storage blob |
 | ↳ `tv_model_data.*`, `tv_frontend_tables.cpp` | **Generated** by `npm run device:export`: weights and constants |
 | `firmware/src/main.cpp` | The Core2 app: buttons, microphone, flash storage, serial commands |
-| `firmware/src/ui.cpp` | The screens: the playground's dark theme, drawn off-screen in PSRAM and shown in one go; sample previews and screenshots for checking them |
+| `firmware/src/ui.cpp` | The screens: the playground's dark theme, drawn off-screen in PSRAM and shown in one go; the multi-tap keypad for names; sample previews and screenshots for checking them |
 | `firmware/test/host_test.cpp` + `golden_data.h` | The host test and its TypeScript-generated expected outputs |
 | `firmware/platformio.ini` | Build settings (note `-ffp-contract=off`, explained below) |
 | `src/device/engine.ts` | The reference engine in TypeScript (exact device arithmetic) |
@@ -123,7 +123,7 @@ Audio is processed in memory and never saved; taught words are stored as fingerp
 
 The three labels at the bottom of the screen sit over the touch buttons **[A] [B] [C]**; tapping a label works too.
 
-1. **[B] Teach** → type *Jabba-dabba* on the touchscreen keyboard (**123** for digits and symbols) → **[C] Done**. The name is only the label: the device learns whatever sound you say in the takes.
+1. **[B] Teach** → type *Jabba-dabba* on the keypad → **Done**. It works like an old phone and like Home Deck's: tap **abc** once for a, twice for b; the letters of the key you're tapping show above the keys, and the letter is chosen after a second or when you tap another key. The first letter is a capital; **⇧** changes case (twice for caps lock), **#+=** has symbols and digits, hold **⌫** to keep deleting, **‹** or **[A]** cancels. The name is only the label: the device learns whatever sound you say in the takes.
 2. For each of the 8 takes: press **[A] Record**, then say "Jabba-dabba" normally within 1.5 s. The ring around the microphone grows with your voice, so you can see it hears you.
    - If one take sounds different from the others (consistency below 0.55), the device asks you to redo it.
    - If the new name sounds too much like an existing one (similarity ≥ 0.85), it warns you before saving.

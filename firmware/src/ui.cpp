@@ -179,7 +179,7 @@ void chips(const Word* words, int count, int top, int maxRows) {
       width = w;
       end++;
     }
-    char more[16] = "";
+    char more[24] = "";
     if (row == maxRows - 1 && end < count) {
       // Last row: drop words until "+N more" fits after them.
       while (true) {
@@ -253,95 +253,193 @@ constexpr int kWordsTop = kTop + 4, kWordRowH = 38, kVisibleWords = 4;
 constexpr int kActionTop = 92, kActionH = 36;
 
 // ---------------------------------------------------------------------------
-// Keyboard: 4 rows of 33 px between the name field and the button labels
+// Keypad for names: phone-style multi-tap, like Home Deck's (m5-home, ui/components/MultiTapInput).
+// It takes the whole screen while open: a back key and the name field on top, the letters of the
+// key being tapped below them, then 4 rows of big keys (3 letter columns and a function column).
 
-enum class KeyKind : uint8_t { kChar, kSpace, kShift, kBackspace, kPage };
-struct Key {
-  int16_t x, y, w;
-  KeyKind kind;
-  char ch;
+constexpr uint32_t kCommitMs = 1000;  // taps on the same key within this cycle through its letters
+constexpr int kPadTop = 72, kPadRowH = 38, kPadGap = 4, kPadSide = 6, kPadColW = 74;
+constexpr int kStripTop = 42, kStripH = 28;
+constexpr uint32_t kRaised = 0x2A2A35u;  // key colour: a step lighter than the cards
+// The last character of each letter group is its digit; space is on the 0 key.
+const char* const kTapLetters[12] = {".-'&1", "abc2", "def3", "ghi4", "jkl5", "mno6", "pqrs7", "tuv8", "wxyz9", "!?#@%", " 0", "()+/*"};
+const char* const kTapSymbols[12] = {".,-_", "@#$%", "&*+=", "!?'\"", "()[]", "{}<>", "/\\|~", ":;^`", "123", "456", " 0", "789"};
+// Keys 0..11 are the 3x4 character keys; then the function column, then the back key.
+enum PadKey : int { kPadBackspace = 12, kPadShift, kPadMode, kPadDone, kPadBack, kPadKeys, kPadNone = -1 };
+enum class Case : uint8_t { kLower, kOnce, kCaps };
+
+struct Keypad {
+  const char* placeholder = "";
+  char* value = nullptr;
+  size_t limit = 0;
+  bool symbols = false;
+  Case letterCase = Case::kLower;
+  int active = kPadNone;  // key being cycled: its character is the last one in `value`
+  uint8_t cycle = 0;
+  uint32_t lastTap = 0;
+  uint32_t lastShiftTap = 0;
+  const char* problem = nullptr;
+  int lit = kPadNone;  // key drawn pressed
+
+  const char* group(int key) const { return symbols ? kTapSymbols[key] : kTapLetters[key]; }
+  char cased(char c) const { return letterCase == Case::kLower ? c : (char)toupper((unsigned char)c); }
 };
-constexpr int kKeyTop = 68, kKeyH = 33, kMaxKeys = 40;
 
-/** Letters (qwerty) or digits and symbols; the bottom row is the same on both. Names are ASCII: the fonts are. */
-int layoutKeys(bool symbols, Key* out) {
-  static const char* const kLetters[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-  static const char* const kSymbols[3] = {"1234567890", "&.,!?()@#", "+=/_:;*"};
-  const char* const* rows = symbols ? kSymbols : kLetters;
-  int n = 0;
-  auto add = [&](int x, int row, int w, KeyKind kind, char ch) { out[n++] = {(int16_t)x, (int16_t)(kKeyTop + row * kKeyH), (int16_t)w, kind, ch}; };
-  for (int i = 0; rows[0][i]; i++) add(i * 32, 0, 32, KeyKind::kChar, rows[0][i]);
-  for (int i = 0; rows[1][i]; i++) add(16 + i * 32, 1, 32, KeyKind::kChar, rows[1][i]);
-  if (symbols) add(0, 2, 48, KeyKind::kChar, '%');
-  else add(0, 2, 48, KeyKind::kShift, 0);
-  for (int i = 0; rows[2][i]; i++) add(48 + i * 32, 2, 32, KeyKind::kChar, rows[2][i]);
-  add(272, 2, 48, KeyKind::kBackspace, 0);
-  add(0, 3, 64, KeyKind::kPage, 0);
-  add(64, 3, 160, KeyKind::kSpace, ' ');
-  add(224, 3, 48, KeyKind::kChar, '-');
-  add(272, 3, 48, KeyKind::kChar, '\'');
-  return n;
+void padRect(int key, int* x, int* y, int* w, int* h) {
+  if (key == kPadBack) {
+    *x = 6, *y = 4, *w = 36, *h = 34;
+    return;
+  }
+  const int col = key < 12 ? key % 3 : 3, row = key < 12 ? key / 3 : key - kPadBackspace;
+  *x = kPadSide + col * (kPadColW + kPadGap);
+  *y = kPadTop + row * (kPadRowH + kPadGap);
+  *w = kPadColW;
+  *h = kPadRowH;
 }
 
-int keyAt(const Key* keys, int n, int x, int y) {
-  for (int i = 0; i < n; i++)
-    if (x >= keys[i].x && x < keys[i].x + keys[i].w && y >= keys[i].y && y < keys[i].y + kKeyH) return i;
-  return -1;
+/** The key under a touch; the gaps between keys count as the nearer key. */
+int padHit(int px, int py) {
+  for (int k = 0; k < kPadKeys; k++) {
+    int x, y, w, h;
+    padRect(k, &x, &y, &w, &h);
+    if (px >= x - 2 && px < x + w + 2 && py >= y - 2 && py < y + h + 2) return k;
+  }
+  return kPadNone;
 }
 
-void drawKey(const Key& k, bool symbols, bool shift, bool pressed) {
+// Short buzz on each key, longer on a refusal, like Home Deck (non-blocking: stopped by buzzTick).
+uint32_t buzzUntil = 0;
+void buzz(bool refused = false) {
+  M5.Power.setVibration(refused ? 220 : 180);
+  buzzUntil = millis() + (refused ? 160 : 35);
+}
+void buzzTick() {
+  if (buzzUntil && (int32_t)(millis() - buzzUntil) >= 0) {
+    M5.Power.setVibration(0);
+    buzzUntil = 0;
+  }
+}
+
+void drawPadKey(const Keypad& p, int key) {
   auto& d = g();
-  const int x = k.x + 2, y = k.y + 2, w = k.w - 4, h = kKeyH - 4, cx = x + w / 2, cy = y + h / 2;
-  const bool letterLike = k.kind == KeyKind::kChar || k.kind == KeyKind::kSpace;
-  const bool on = k.kind == KeyKind::kShift && shift;
-  uint32_t edge = on ? kAccent : kEdge, fill = letterLike ? kCard : on ? kAccentSoft : kTrack, ink = letterLike ? kInk : on ? kAccent : kInk2;
-  if (pressed) edge = fill = kAccent, ink = kBg;
-  outlined(x, y, w, h, 6, edge, fill);
-  switch (k.kind) {
-    case KeyKind::kChar: {
-      const char s[2] = {shift && !symbols ? (char)toupper(k.ch) : k.ch, 0};
-      text(s, cx, cy, kLarge, ink);
-      break;
+  int x, y, w, h;
+  padRect(key, &x, &y, &w, &h);
+  const int cx = x + w / 2, cy = y + h / 2;
+  const bool pressed = key == p.lit;
+  const bool shiftOn = key == kPadShift && !p.symbols && p.letterCase != Case::kLower;
+  uint32_t fill = kRaised, ink = key < 12 ? kInk : kInk2;
+  if (key == kPadDone) fill = *p.value ? kAccent : kTrack, ink = *p.value ? kBg : kInk3;
+  if (shiftOn) fill = kAccent, ink = kBg;
+  if (key == kPadShift && p.symbols) ink = kEdge;  // case doesn't apply to symbols
+  if (pressed) fill = kAccent, ink = kBg;
+  d.fillSmoothRoundRect(x, y, w, h, 9, fill);
+  if (key < 12) {
+    const char* grp = p.group(key);
+    const size_t n = strlen(grp);
+    char main[8] = {};
+    const char* digit = nullptr;
+    const bool letters = !p.symbols && key >= 1 && key <= 8;
+    if (key == 10) {
+      strlcpy(main, "space", sizeof(main));
+      digit = "0";
+    } else if (!p.symbols && key <= 8) {  // all but the last character, which is the key's digit
+      for (size_t i = 0; i + 1 < n && i < sizeof(main) - 1; i++) main[i] = letters ? p.cased(grp[i]) : grp[i];
+      digit = grp + n - 1;
+    } else {
+      strlcpy(main, grp, sizeof(main));
     }
-    case KeyKind::kSpace:
-      text("space", cx, cy, kBody, pressed ? ink : kInk2);
+    // Letters sit a little low and the digit high in the corner, so capitals never touch it.
+    const lgfx::IFont* font = key == 10 ? kBody : letters ? kHeading : kLarge;
+    if (!letters && widthOf(main, font) > w - 10) font = kBody;  // e.g. "!?#@%"; letter groups always fit
+    text(main, cx, cy + 3, font, ink);
+    if (digit) text(digit, x + w - 5, y + 2, &fonts::DejaVu9, pressed ? kBg : kInk3, top_right);
+    return;
+  }
+  switch (key) {
+    case kPadBackspace:  // a key shape pointing left, with an x in it
+      d.fillTriangle(cx - 12, cy, cx - 5, cy - 8, cx - 5, cy + 8, ink);
+      d.fillRect(cx - 5, cy - 8, 16, 17, ink);
+      d.drawWideLine(cx - 1, cy - 4, cx + 6, cy + 4, 1.2f, fill);
+      d.drawWideLine(cx - 1, cy + 4, cx + 6, cy - 4, 1.2f, fill);
       break;
-    case KeyKind::kPage:
-      text(symbols ? "ABC" : "123", cx, cy, kBodyBold, ink);
+    case kPadShift:  // an up arrow; with a bar under it for caps lock
+      d.fillTriangle(cx, cy - 9, cx - 9, cy + 1, cx + 9, cy + 1, ink);
+      d.fillRect(cx - 4, cy + 1, 9, 6, ink);
+      if (p.letterCase == Case::kCaps && !p.symbols) d.fillRect(cx - 7, cy + 9, 15, 2, ink);
       break;
-    case KeyKind::kShift:  // an up arrow
-      d.fillTriangle(cx, cy - 8, cx - 8, cy, cx + 8, cy, ink);
-      d.fillRect(cx - 3, cy, 7, 7, ink);
+    case kPadMode:
+      text(p.symbols ? "abc" : "#+=", cx, cy, kBodyBold, ink);
       break;
-    case KeyKind::kBackspace:  // a key shape pointing left, with an x in it
-      d.fillTriangle(cx - 11, cy, cx - 4, cy - 7, cx - 4, cy + 7, ink);
-      d.fillRect(cx - 4, cy - 7, 14, 15, ink);
-      d.drawWideLine(cx - 1, cy - 3, cx + 5, cy + 3, 1.0f, fill);
-      d.drawWideLine(cx - 1, cy + 3, cx + 5, cy - 3, 1.0f, fill);
+    case kPadDone:
+      text("Done", cx, cy, kBodyBold, ink);
+      break;
+    case kPadBack:  // a chevron
+      d.drawWideLine(cx + 3, cy - 8, cx - 5, cy, 1.6f, ink);
+      d.drawWideLine(cx - 5, cy, cx + 3, cy + 8, 1.6f, ink);
       break;
   }
 }
 
-/** The name being typed, with a cursor; the end stays in view when it is longer than the field. */
-void drawField(const char* value, const char* problem) {
+/** The name so far, the character being cycled in a highlight, a cursor; the end stays in view. */
+void drawPadField(const Keypad& p) {
   auto& d = g();
-  outlined(8, 35, 304, 30, 8, problem ? kBad : kAccent, kCard);
-  d.setClipRect(14, 37, 292, 26);
-  const int tw = *value ? widthOf(value, kLarge) : 0;
-  const int x = tw > 280 ? 18 + 280 - tw : 18;
-  if (*value) text(value, x, 50, kLarge, kInk, middle_left);
-  else text("Type a name", 24, 50, kLarge, kInk3, middle_left);
-  d.fillRect(*value ? x + tw + 2 : 18, 41, 2, 18, kAccent);
+  const int fx = 48, fy = 4, fw = 266, fh = 34, mid = fy + fh / 2;
+  outlined(fx, fy, fw, fh, 10, p.problem ? kBad : kAccent, kCard);
+  const size_t len = strlen(p.value);
+  const bool composing = p.active != kPadNone && len > 0;
+  char committed[kMaxNameChars + 1];
+  strlcpy(committed, p.value, composing ? len : len + 1);  // all but the character being cycled
+  const char shown[2] = {composing ? (p.value[len - 1] == ' ' ? '_' : p.value[len - 1]) : '\0', '\0'};
+  const int tw = *committed ? widthOf(committed, kLarge) : 0;
+  const int cw = composing ? widthOf(shown, kLarge) + 6 : 0;
+  const int x0 = fx + 10 - max(0, tw + cw - (fw - 24));
+  d.setClipRect(fx + 4, fy + 2, fw - 8, fh - 4);
+  if (!len) text(p.placeholder, fx + 16, mid, kBody, kInk3, middle_left);
+  if (*committed) text(committed, x0, mid, kLarge, kInk, middle_left);
+  if (composing) {
+    d.fillSmoothRoundRect(x0 + tw + 1, fy + 7, cw, fh - 14, 4, kAccent);
+    text(shown, x0 + tw + 1 + cw / 2, mid, kLarge, kBg);
+  }
+  d.fillRect(len ? x0 + tw + cw + 3 : fx + 10, fy + 8, 2, fh - 16, kAccent);
   d.clearClipRect();
 }
 
-void drawKeyboard(const char* chip, const char* value, const char* problem, bool symbols, bool shift, int pressed, const Key* keys, int n) {
+/** The characters of the key being tapped (the current one lit) and the time left to pick; else a hint. */
+void drawPadStrip(const Keypad& p) {
+  auto& d = g();
+  d.fillRect(0, kStripTop, W, kStripH, kBg);
+  const int cy = kStripTop + 12;
+  if (p.active == kPadNone) {
+    text(p.problem ? p.problem : "Tap a key again for its next letter", 160, cy, kBody, p.problem ? kBad : kInk3);
+    return;
+  }
+  const char* grp = p.group(p.active);
+  const int n = min((int)strlen(grp), 8);
+  char labels[8][6];
+  int widths[8], total = 0;
+  for (int i = 0; i < n; i++) {
+    if (grp[i] == ' ') strlcpy(labels[i], "space", sizeof(labels[i]));
+    else labels[i][0] = p.cased(grp[i]), labels[i][1] = 0;
+    widths[i] = widthOf(labels[i], kBodyBold) + 14;
+    total += widths[i] + (i ? 6 : 0);
+  }
+  int x = (W - total) / 2;
+  for (int i = 0; i < n; i++) {
+    const bool cur = i == p.cycle;
+    d.fillSmoothRoundRect(x, cy - 10, widths[i], 21, 6, cur ? kAccent : kCard);
+    text(labels[i], x + widths[i] / 2, cy, kBodyBold, cur ? kBg : kInk2);
+    x += widths[i] + 6;
+  }
+  const uint32_t left = kCommitMs - min(kCommitMs, (uint32_t)(millis() - p.lastTap));
+  const int bw = (int)(120 * left / kCommitMs);
+  if (bw > 0) d.fillRect(160 - bw / 2, kStripTop + kStripH - 4, bw, 2, kAccent);
+}
+
+void drawKeypad(const Keypad& p) {
   clear();
-  header(problem ? nullptr : chip);
-  if (problem) statusChip(problem, kBad, kBad);
-  drawField(value, problem);
-  for (int i = 0; i < n; i++) drawKey(keys[i], symbols, shift, i == pressed);
-  footer(normal("Cancel"), kNoButton, *value ? primary("Done") : dim("Done"));
+  drawPadField(p);
+  drawPadStrip(p);
+  for (int k = 0; k < kPadKeys; k++) drawPadKey(p, k);
   push();
 }
 
@@ -449,79 +547,132 @@ void notSure(bool ambiguous, const char* closest, float score, float threshold, 
   push();
 }
 
-bool editText(const char* chip, char* value, size_t capacity, const std::function<const char*(const char*)>& check) {
-  const size_t limit = min(capacity - 1, (size_t)kMaxNameChars);
-  value[limit] = 0;
-  bool symbols = false;
-  bool shift = value[0] == 0;  // a new name starts with a capital
-  const char* problem = nullptr;
-  Key keys[kMaxKeys];
-  int n = layoutKeys(symbols, keys);
-  int lit = -1;                // key drawn as pressed, briefly
-  uint32_t litAt = 0;
-  int held = -1;               // key under the finger (backspace repeats while held)
-  uint32_t heldAt = 0, repeatedAt = 0;
-  auto redraw = [&] { drawKeyboard(chip, value, problem, symbols, shift, lit, keys, n); };
-  auto press = [&](const Key& k) {
-    const size_t len = strlen(value);
-    switch (k.kind) {
-      case KeyKind::kChar:
-      case KeyKind::kSpace:
-        if (k.ch == ' ' && (len == 0 || value[len - 1] == ' ')) break;  // no leading or double spaces
-        if (len >= limit) break;
-        value[len] = shift && !symbols ? (char)toupper(k.ch) : k.ch;
-        value[len + 1] = 0;
-        if (k.kind == KeyKind::kChar && !symbols) shift = false;
-        break;
-      case KeyKind::kShift:
-        shift = !shift;
-        break;
-      case KeyKind::kBackspace:
-        if (len) value[len - 1] = 0;
-        if (len <= 1) shift = true;
-        break;
-      case KeyKind::kPage:
-        symbols = !symbols;
-        n = layoutKeys(symbols, keys);
-        break;
-    }
-    problem = nullptr;
+bool editText(const char* placeholder, char* value, size_t capacity, const std::function<const char*(const char*)>& check) {
+  Keypad p;
+  p.placeholder = placeholder;
+  p.value = value;
+  p.limit = min(capacity - 1, (size_t)kMaxNameChars);
+  value[p.limit] = 0;
+  p.letterCase = value[0] ? Case::kLower : Case::kOnce;  // a new name starts with a capital
+  int held = kPadNone;
+  uint32_t heldAt = 0, repeatedAt = 0, litAt = 0, stripAt = 0;
+  // The keypad uses the whole screen, so the bottom strip stops being the A/B/C buttons until it
+  // closes. The circles below the screen still are: [A] cancels, [C] is Done.
+  // Switch only with no finger on the screen: a finger still on the Teach label (or, at the end, on
+  // Done, which sits over [C]) would otherwise land as a key press or a button press on the next screen.
+  auto untilReleased = [] {
+    do {
+      M5.update();
+      M5.delay(5);
+    } while (M5.Touch.getCount() > 0);
   };
-  redraw();
+  untilReleased();
+  M5.setTouchButtonHeight(0);
+  auto finish = [&](bool done) {
+    M5.Power.setVibration(0);
+    buzzUntil = 0;
+    untilReleased();
+    M5.setTouchButtonHeight(H - kBottom);
+    M5.update();  // let the buttons see the strip as released before the next screen reads them
+    return done;
+  };
+  auto commit = [&] {
+    if (p.active == kPadNone) return;
+    p.active = kPadNone;
+    if (p.letterCase == Case::kOnce) p.letterCase = Case::kLower;
+  };
+  auto tryDone = [&] {
+    commit();
+    size_t len = strlen(value), lead = 0;
+    while (len && value[len - 1] == ' ') value[--len] = 0;
+    while (value[lead] == ' ') lead++;
+    memmove(value, value + lead, len - lead + 1);
+    p.problem = !*value ? "type a name first" : check ? check(value) : nullptr;
+    if (p.problem) buzz(true);
+    return !p.problem;
+  };
+  // A key: 1 = done, -1 = back, 0 = keep typing.
+  auto press = [&](int key, uint32_t now) {
+    const size_t len = strlen(value);
+    p.problem = nullptr;
+    if (key < 12) {
+      const char* grp = p.group(key);
+      if (key == p.active && now - p.lastTap < kCommitMs) {
+        p.cycle = (p.cycle + 1) % strlen(grp);
+        value[len - 1] = p.cased(grp[p.cycle]);
+      } else {
+        commit();
+        if (len >= p.limit) {
+          buzz(true);
+          return 0;
+        }
+        p.active = key;
+        p.cycle = 0;
+        value[len] = p.cased(grp[0]);
+        value[len + 1] = 0;
+      }
+      p.lastTap = now;
+    } else if (key == kPadBackspace) {
+      if (len) value[len - 1] = 0;
+      p.active = kPadNone;
+      if (len <= 1) p.letterCase = Case::kOnce;
+    } else if (key == kPadShift) {  // tap: next letter capital; double-tap: caps lock; tap again: lower
+      if (p.symbols) return 0;
+      if (p.letterCase == Case::kOnce && now - p.lastShiftTap < 400) p.letterCase = Case::kCaps;
+      else p.letterCase = p.letterCase == Case::kLower ? Case::kOnce : Case::kLower;
+      p.lastShiftTap = now;
+      if (p.active != kPadNone) value[len - 1] = p.cased(p.group(p.active)[p.cycle]);
+    } else if (key == kPadMode) {
+      commit();
+      p.symbols = !p.symbols;
+    } else if (key == kPadDone) {
+      return tryDone() ? 1 : 0;
+    } else if (key == kPadBack) {
+      return -1;
+    }
+    if (!p.problem) buzz();
+    return 0;
+  };
+  drawKeypad(p);
   while (true) {
     M5.update();
-    if (M5.BtnA.wasPressed()) return false;
-    if (M5.BtnC.wasPressed()) {
-      // Trim spaces at the ends, then check.
-      size_t len = strlen(value);
-      while (len && value[len - 1] == ' ') value[--len] = 0;
-      problem = !*value ? "type a name first" : check ? check(value) : nullptr;
-      if (!problem) return true;
-      redraw();
-    }
+    buzzTick();
     const uint32_t now = millis();
+    if (M5.BtnA.wasPressed()) return finish(false);
+    if (M5.BtnC.wasPressed()) {
+      if (tryDone()) return finish(true);
+      drawKeypad(p);
+    }
     if (M5.Touch.getCount() > 0) {
       const auto& t = M5.Touch.getDetail(0);
-      if (t.wasPressed() && t.y < kBottom) {
-        const int k = keyAt(keys, n, t.x, t.y);
-        if (k >= 0) {
-          press(keys[k]);
-          lit = held = k;
+      if (t.wasPressed()) {
+        const int key = padHit(t.x, t.y);
+        if (key != kPadNone) {
+          const int result = press(key, now);
+          if (result) return finish(result > 0);
+          p.lit = held = key;
           litAt = heldAt = repeatedAt = now;
-          redraw();
+          drawKeypad(p);
         }
-      } else if (t.isPressed() && held >= 0 && keys[held].kind == KeyKind::kBackspace && now - heldAt > 450 && now - repeatedAt > 70) {
-        press(keys[held]);
-        lit = held;
-        litAt = repeatedAt = now;
-        redraw();
+      } else if (t.isPressed() && held == kPadBackspace && now - heldAt > 450 && now - repeatedAt > 70) {
+        press(kPadBackspace, now);  // hold backspace to keep deleting
+        repeatedAt = litAt = now;
+        drawKeypad(p);
       }
     } else {
-      held = -1;
+      held = kPadNone;
     }
-    if (lit >= 0 && held < 0 && now - litAt > 90) {
-      lit = -1;
-      redraw();
+    if (p.active != kPadNone && now - p.lastTap >= kCommitMs) {
+      commit();  // the letter is chosen
+      drawKeypad(p);
+    } else if (p.active != kPadNone && now - stripAt >= 50) {
+      stripAt = now;
+      drawPadStrip(p);
+      pushRegion(0, kStripTop, W, kStripH);
+    }
+    if (p.lit != kPadNone && held == kPadNone && now - litAt > 90) {
+      p.lit = kPadNone;
+      drawKeypad(p);
     }
     M5.delay(5);
   }
@@ -647,15 +798,25 @@ void confirmDelete(const char* name) {
 void outOfMemory() { message(Tone::kBad, "!", "Out of memory", "The engine couldn't start.", nullptr, kNoButton, kNoButton, kNoButton); }
 
 const char* const kPreviewNames =
-    "sample-home empty nowords listening thinking recognized notsure ambiguous keyboard symbols taken takes quiet redo similar full saved saved-many words actions delete";
+    "sample-home empty nowords listening thinking recognized notsure ambiguous keyboard keyboard-new symbols taken takes quiet redo similar full saved saved-many words actions delete";
 
 bool preview(const char* name) {
   const String s(name);
-  Key keys[kMaxKeys];
+  if (s == "keyboard" || s == "keyboard-new" || s == "symbols" || s == "taken") {
+    static char value[kMaxNameChars + 1];
+    Keypad p;
+    p.value = value;
+    p.limit = kMaxNameChars;
+    p.placeholder = "Name the new word";
+    value[0] = 0;
+    if (s == "keyboard") strlcpy(value, "Jabba-dab", sizeof(value)), p.active = 1, p.cycle = 1, p.lastTap = millis() - 300;  // cycling a-b-c
+    if (s == "keyboard-new") p.letterCase = Case::kOnce;
+    if (s == "symbols") strlcpy(value, "Lamp", sizeof(value)), p.symbols = true;
+    if (s == "taken") strlcpy(value, "Tower fan", sizeof(value)), p.problem = "already taught";
+    drawKeypad(p);
+    return true;
+  }
   if (s == "sample-home") home(kSampleWords, 6);
-  else if (s == "keyboard") drawKeyboard("new word", "Jabba-dab", nullptr, false, false, 14, keys, layoutKeys(false, keys));
-  else if (s == "symbols") drawKeyboard("new word", "Lamp", nullptr, true, false, -1, keys, layoutKeys(true, keys));
-  else if (s == "taken") drawKeyboard("new word", "Tower fan", "already taught", false, false, -1, keys, layoutKeys(false, keys));
   else if (s == "actions") wordActions("Jabba-dabba", "word_004", 8, 0);
   else if (s == "saved-many") saved("Jabba-dabba", 21);
   else if (s == "empty") home(nullptr, 0);

@@ -43,10 +43,11 @@ void recognized(const char* name, float score, float threshold, float margin, fl
 void notSure(bool ambiguous, const char* closest, float score, float threshold, float margin, float minMargin, float ms);
 
 // Teaching a word
-/** A touchscreen keyboard for a name. `value` holds the starting text and receives the result,
- *  spaces trimmed. `check` returns a short problem to show (Done is refused) or nullptr.
- *  [A] cancels (returns false), [C] is Done. Runs until one of them. */
-bool editText(const char* chip, char* value, size_t capacity, const std::function<const char*(const char*)>& check);
+/** A phone-style multi-tap keypad for a name, like Home Deck's: tap a key again to cycle its letters.
+ *  It takes the whole screen. `value` holds the starting text and receives the result, spaces trimmed.
+ *  `check` returns a short problem to show (Done is refused) or nullptr. The back key or [A] cancels
+ *  (returns false); Done or [C] finishes. Runs until one of them. */
+bool editText(const char* placeholder, char* value, size_t capacity, const std::function<const char*(const char*)>& check);
 void takePrompt(const char* name, int done, int total);
 void tooQuiet();
 void redoTake(int take, float consistency);

@@ -17,7 +17,7 @@ import { decodeShot, encodePng } from "./screenshot-format.ts";
 import { connectCore2, findCore2Port, untilReady } from "./serial.ts";
 
 /** `home` is the real home screen (your words); the rest are drawn with sample data. */
-const SCREENS = ["home", "sample-home", "empty", "nowords", "listening", "thinking", "recognized", "notsure", "ambiguous", "keyboard", "symbols", "taken", "takes", "quiet", "redo", "similar", "full", "saved", "saved-many", "words", "actions", "delete"];
+const SCREENS = ["home", "sample-home", "empty", "nowords", "listening", "thinking", "recognized", "notsure", "ambiguous", "keyboard", "keyboard-new", "symbols", "taken", "takes", "quiet", "redo", "similar", "full", "saved", "saved-many", "words", "actions", "delete"];
 
 const { values } = parseArgs({
   options: {

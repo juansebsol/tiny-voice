@@ -299,7 +299,7 @@ static void teachNew() {
     return homeScreen();
   }
   char name[ui::kMaxNameChars + 1] = "";
-  if (!ui::editText("new word", name, sizeof(name), [](const char* s) { return nameProblem(s, nullptr); })) return homeScreen();
+  if (!ui::editText("Name the new word", name, sizeof(name), [](const char* s) { return nameProblem(s, nullptr); })) return homeScreen();
   char id[tv::kMaxIdLength];
   nextWordId(id);
   teach(id, name);
@@ -382,7 +382,7 @@ static void manage() {
         strlcpy(name, vocab.at(i).name, sizeof(name));
         char id[tv::kMaxIdLength];
         strlcpy(id, vocab.at(i).id, sizeof(id));
-        if (ui::editText("rename", name, sizeof(name), [&](const char* s) { return nameProblem(s, id); }) && strcmp(name, vocab.at(i).name) != 0)
+        if (ui::editText("Type the new name", name, sizeof(name), [&](const char* s) { return nameProblem(s, id); }) && strcmp(name, vocab.at(i).name) != 0)
           renameWord(i, name);
         break;
       }

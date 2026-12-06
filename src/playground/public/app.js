@@ -1,5 +1,7 @@
 // tiny-voice playground (browser side). This page only records audio and draws.
-// Every decision is made by the server (src/playground/server.ts) with the device engine.
+// Every decision is made by the device engine (src/playground/core.ts): behind the local server
+// (src/playground/server.ts) on the Mac, or inside this page in the Hugging Face Space
+// (src/playground/browser.ts, when the page is marked <html data-backend="browser">).
 
 const $ = (id) => document.getElementById(id);
 const RECORD_SECONDS = 1.5;
@@ -26,9 +28,16 @@ const state = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Server
+// Engine: the local server, or the same engine inside this page (Hugging Face Space)
+
+const IN_PAGE = document.documentElement.dataset.backend === "browser";
+let inPage = null; // the in-page engine, loaded on first use
 
 async function api(path, options = {}) {
+  if (IN_PAGE) {
+    inPage ??= import("./lib/playground/browser.js").then((m) => m.start());
+    return (await inPage).request(path, options);
+  }
   const res = await fetch(path, options);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.statusText);
@@ -55,7 +64,7 @@ async function startMic() {
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
     const ctx = new AudioContext();
-    await ctx.audioWorklet.addModule("/recorder-worklet.js");
+    await ctx.audioWorklet.addModule("recorder-worklet.js");
     const source = ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(ctx, "recorder");
     const mute = ctx.createGain();
@@ -333,7 +342,7 @@ function renderTiming() {
   if (!a?.ms) return;
   const parts = [`resample to 16 kHz ${a.resampleMs.toFixed(1)} ms`, `front end ${a.ms.frontend.toFixed(1)} ms`, `int8 encoder ${a.ms.encoder.toFixed(1)} ms`];
   if (a.matchMs !== undefined) parts.push(`match ${a.matchMs.toFixed(2)} ms`);
-  $("timing").textContent = `On this Mac, in JavaScript: ${parts.join(" · ")}. The Core2's own timing comes from its bench command.`;
+  $("timing").textContent = `On this computer, in JavaScript: ${parts.join(" · ")}. The Core2's own timing comes from its bench command.`;
 }
 
 function drawWave() {
@@ -657,4 +666,4 @@ window.addEventListener("resize", () => {
   drawEmbedding();
 });
 
-refreshInfo().catch((err) => toast(`Can't reach the playground server: ${err.message}`));
+refreshInfo().catch((err) => toast(IN_PAGE ? `Can't start the engine: ${err.message}` : `Can't reach the playground server: ${err.message}`));

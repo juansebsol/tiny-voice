@@ -44,3 +44,6 @@ firmware/test/.build/
 .claude/
 .vscode/
 .idea/
+
+# The Hugging Face Space, built by npm run space:build.
+/space/

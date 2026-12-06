@@ -28,7 +28,10 @@
     "device:record": "node src/device/record.ts",
     "device:takes": "node src/device/takes.ts",
     "playground": "node src/playground/server.ts",
-    "hf:publish": "node src/publish/huggingface.ts"
+    "hf:publish": "node src/publish/huggingface.ts",
+    "space:build": "node --disable-warning=ExperimentalWarning src/playground/build-space.ts",
+    "space:serve": "node src/playground/serve-space.ts",
+    "space:publish": "npm run space:build && node src/publish/huggingface.ts --space"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

@@ -61,7 +61,7 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | `src/device/model-file.ts` | Saves and loads that model.json (the int8 model for tools on the Mac) |
 | `src/device/pipeline.ts` | The Core2 app's audio steps in TypeScript: 1.5 s recording → loudest 1 s → features → embedding |
 | `src/device/takes.ts` | `npm run device:takes`: how many enrolment recordings to ask for, measured on real speakers with the int8 engine |
-| `src/playground/` | `npm run playground`: try the engine with your own voice in the browser |
+| `src/playground/` | `npm run playground`: try the engine with your own voice in the browser. `core.ts` is the engine behind the page; the local server and the Hugging Face Space (`browser.ts`, `npm run space:build`) both run it, with bit-identical results |
 | `src/device/record.ts` | Records a test set through the Core2's microphone |
 
 **`-ffp-contract=off`.** Compilers like to merge `a * b + c` into one fused instruction, which rounds once instead of twice. That is slightly *more* accurate, but different from TypeScript, and the encoder must match bit for bit. The flag turns the fusion off; on the ESP32 it costs nothing measurable.

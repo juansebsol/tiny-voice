@@ -29,6 +29,8 @@ npm run playground
 
 Open http://localhost:5180 in Chrome or Safari and allow the microphone. Teach it a word with 8 recordings, then say it. The page shows each step: the sound, the spectrogram the model sees, the 64-number fingerprint and the comparison. "Test yourself" scores it on your voice. It runs the same int8 arithmetic as the Core2. Audio is never saved; taught words are kept as fingerprints in `.playground/` (git-ignored).
 
+The same page also works as a **Hugging Face Space**, with the engine running inside the visitor's browser instead of on a server: `npm run space:build`, try it locally with `npm run space:serve` (http://localhost:5181), and upload it as a private Space with `npm run space:publish`.
+
 ## Quick start: the embedding encoder
 
 Requires Node.js 24+ on macOS (Apple Silicon recommended: training uses the GPU through WebGPU/Metal). No Python, no Docker.
@@ -70,6 +72,7 @@ npm run encoder:evaluate -- --run ge2e-64 --baselines
 | `npm run device:test` | Compiles the C++ engine on the Mac and checks it bit for bit against TypeScript |
 | `npm run device:record` | Records a test set through the Core2 microphone over USB (git-ignored: it is your voice) |
 | `npm run playground` | Local web page: teach and test words with your own voice, using the device engine (see above) |
+| `npm run space:build` / `space:serve` / `space:publish` | Builds the Hugging Face Space in `space/` (git-ignored): the playground page with the engine running in the browser, no server. Serves it at http://localhost:5181 / uploads it as a **private** Space (`<you>/tiny-voice`), token from `HF_TOKEN` only. |
 | `npm run hf:publish` | Uploads the model card, model, reports, LICENSE and NOTICE to a **private** Hugging Face model repo (`<you>/tiny-voice`). The token is read from `HF_TOKEN` only. `-- --dry-run` lists the files without uploading. |
 | `npm test` / `npm run typecheck` | Unit tests (`node:test`) / TypeScript checks |
 
@@ -97,7 +100,8 @@ src/encoder/          model, losses, augmentation, training, evaluation, int8 si
 src/fewshot/          enrolment and matching (as on the device), protocols, metrics, DTW baseline
 src/generate/ …       Kokoro synthetic speech (baseline dataset, invented names)
 src/device/           exact int8 device engine (TypeScript), Core2 audio pipeline, model export, host-test runner, Core2 recorder
-src/playground/       npm run playground: local server + web page to try the engine with your voice
+src/playground/       npm run playground: local server + web page to try the engine with your voice;
+                      core.ts is the engine behind both the server and the Hugging Face Space (browser.ts)
 firmware/             PlatformIO project: Core2 app, portable C++ engine (lib/tiny_voice), host test
 models/encoder/<run>/ training runs: config, log, checkpoints, evaluation report
 ```

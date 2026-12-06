@@ -47,3 +47,6 @@ firmware/test/.build/
 
 # The Hugging Face Space, built by npm run space:build.
 /space/
+
+# Core2 screenshots (npm run device:screenshot).
+/screenshots/

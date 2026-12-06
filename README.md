@@ -71,6 +71,7 @@ npm run encoder:evaluate -- --run ge2e-64 --baselines
 | `npm run device:export` | Builds the int8 model, measures exact device accuracy, writes the C++ model sources and golden test vectors |
 | `npm run device:test` | Compiles the C++ engine on the Mac and checks it bit for bit against TypeScript |
 | `npm run device:record` | Records a test set through the Core2 microphone over USB (git-ignored: it is your voice) |
+| `npm run device:screenshot` | PNGs of the Core2's screen over USB into `screenshots/` (git-ignored); `-- --all` captures every screen with sample data |
 | `npm run playground` | Local web page: teach and test words with your own voice, using the device engine (see above) |
 | `npm run space:build` / `space:serve` / `space:publish` | Builds the Hugging Face Space in `space/` (git-ignored): the playground page with the engine running in the browser, no server. Serves it at http://localhost:5181 / uploads it as a **private** Space (`<you>/tiny-voice`), token from `HF_TOKEN` only. |
 | `npm run hf:publish` | Uploads the model card, model, reports, LICENSE and NOTICE to a **private** Hugging Face model repo (`<you>/tiny-voice`). The token is read from `HF_TOKEN` only. `-- --dry-run` lists the files without uploading. |

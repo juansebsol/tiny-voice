@@ -1,13 +1,13 @@
 // tiny-voice on the M5Stack Core2 (original ESP32): enrol new names by voice, then recognise them.
 // Everything runs on the device: no network, no retraining, no reflashing to add a word.
 //
-//   [A] Listen   hold still, press, say an enrolled name within 1.5 s
-//   [B] Enrol    pick a name slot ([C] next, [B] confirm), then say it 8 times
-//   [C] Manage   step through enrolled names; [B] deletes the one shown
+//   [A] Listen   press, then say a taught word within 1.5 s
+//   [B] Teach    pick a name slot ([C] next, [B] choose), then say it 8 times
+//   [C] Words    step through taught words; [B] deletes the one shown (after a confirm)
 //
-// Serial (115200 baud), one command per line; `help` lists them. Every
-// recognition is also printed as a JSON event, the format the home-automation
-// app will consume (docs/ARCHITECTURE.md §3).
+// The screens are in ui.cpp. Serial (115200 baud), one command per line; `help`
+// lists them. Every recognition is also printed as a JSON event, the format the
+// home-automation app will consume (docs/ARCHITECTURE.md §3).
 //
 // The engine (lib/tiny_voice) is the same C++ that `npm run device:test` checks
 // bit for bit against the TypeScript reference.
@@ -16,6 +16,7 @@
 #include <esp_heap_caps.h>
 
 #include "tiny_voice.h"
+#include "ui.h"
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -58,33 +59,17 @@ struct Timing {
 };
 
 // ---------------------------------------------------------------------------
-// Screen helpers
+// Screens (drawn by ui.cpp)
 
-static void screen(const char* title, const char* line1 = "", const char* line2 = "", uint16_t bg = TFT_NAVY, const char* buttons = "Listen     Enrol     Manage") {
-  M5.Display.startWrite();
-  M5.Display.fillScreen(bg);
-  M5.Display.setTextColor(TFT_WHITE, bg);
-  M5.Display.setTextDatum(top_center);
-  M5.Display.setTextSize(3);
-  M5.Display.drawString(title, 160, 40);
-  M5.Display.setTextSize(2);
-  M5.Display.drawString(line1, 160, 110);
-  M5.Display.drawString(line2, 160, 140);
-  M5.Display.setTextDatum(bottom_center);
-  M5.Display.drawString(buttons, 160, 236);
-  M5.Display.endWrite();
+/** The taught words, for the screens that list them. */
+static int vocabWords(ui::Word* out) {
+  for (int i = 0; i < vocab.size(); i++) out[i] = {vocab.at(i).name, (int)vocab.at(i).takes};
+  return vocab.size();
 }
 
 static void homeScreen() {
-  char line[64];
-  snprintf(line, sizeof(line), "%d name%s enrolled", vocab.size(), vocab.size() == 1 ? "" : "s");
-  char names[64] = "";
-  for (int i = 0; i < vocab.size() && i < 3; i++) {
-    if (i) strlcat(names, ", ", sizeof(names));
-    strlcat(names, vocab.at(i).name, sizeof(names));
-  }
-  if (vocab.size() > 3) strlcat(names, ", ...", sizeof(names));
-  screen("tiny-voice", line, names);
+  ui::Word words[tv::kMaxEntries];
+  ui::home(words, vocabWords(words));
 }
 
 // ---------------------------------------------------------------------------
@@ -120,10 +105,31 @@ static void loadState() {
 // ---------------------------------------------------------------------------
 // Audio -> embedding
 
+// Peak level of what the microphone has written so far, over the last 50 ms (lagging 100 ms behind
+// the clock, so it reads samples the recorder has already stored).
+static float recentPeak(uint32_t elapsedMs) {
+  const int perMs = tv::kSampleRate / 1000;
+  const int end = constrain((int)elapsedMs - 100, 0, kRecordSamples / perMs) * perMs;
+  int peak = 0;
+  for (int i = max(0, end - 50 * perMs); i < end; i++) peak = max(peak, abs((int)recording[i]));
+  return peak / 32768.0f;
+}
+
+// Records kRecordSamples; the screen (ui::listening, drawn before) shows progress and level meanwhile.
 static bool recordClip(Timing* t) {
+  memset(recording, 0, kRecordSamples * sizeof(int16_t));  // so the level never shows the previous clip
   const uint32_t start = millis();
   if (!M5.Mic.record(recording, kRecordSamples, tv::kSampleRate)) return false;
-  while (M5.Mic.isRecording()) M5.delay(1);
+  constexpr float kClipMs = kRecordSamples * 1000.0f / tv::kSampleRate;
+  uint32_t drawn = 0;
+  while (M5.Mic.isRecording()) {
+    const uint32_t elapsed = millis() - start;
+    if (elapsed - drawn >= 40) {
+      drawn = elapsed;
+      ui::listeningProgress(elapsed / kClipMs, recentPeak(elapsed));
+    }
+    M5.delay(1);
+  }
   t->recordMs = millis() - start;
   return true;
 }
@@ -162,15 +168,15 @@ static void printEvent(const tv::Decision& d, const Timing& t) {
 
 static void listen() {
   if (vocab.size() == 0) {
-    screen("No names yet", "Press Enrol first", "", TFT_DARKGREY);
+    ui::noWords();
     M5.delay(1500);
     homeScreen();
     return;
   }
-  screen("Listening...", "Say a name", "", TFT_DARKGREEN, "");
+  ui::listening("Listening", "Say one of your words");
   Timing t{};
-  if (!recordClip(&t)) return;
-  screen("Thinking...", "", "", TFT_DARKGREEN, "");
+  if (!recordClip(&t)) return homeScreen();
+  ui::thinking();
   float embedding[tv::kEmbeddingDim];
   embedRecording(embedding, &t);
   const uint32_t t0 = micros();
@@ -179,17 +185,11 @@ static void listen() {
   t.matchUs = micros() - t0;
   printEvent(d, t);
 
-  char detail[48];
-  snprintf(detail, sizeof(detail), "score %.2f  margin %.2f", d.score, d.margin);
-  char timing[48];
-  snprintf(timing, sizeof(timing), "%.0f ms on device", (t.frontendUs + t.encoderUs + t.matchUs) / 1000.0f);
+  const float ms = (t.frontendUs + t.encoderUs + t.matchUs) / 1000.0f;
   if (d.recognized) {
-    screen(vocab.at(d.index).name, detail, timing, TFT_BLUE);
+    ui::recognized(vocab.at(d.index).name, d.score, threshold, vocab.size() > 1 ? d.margin : -1, ms);
   } else {
-    const char* why = d.reason == tv::Reason::kAmbiguous ? "Two names sound alike" : "Not an enrolled name?";
-    char best[48];
-    snprintf(best, sizeof(best), "closest: %s (%.2f)", d.index >= 0 ? vocab.at(d.index).name : "-", d.score);
-    screen("Not sure", why, best, TFT_MAROON);
+    ui::notSure(d.reason == tv::Reason::kAmbiguous, d.index >= 0 ? vocab.at(d.index).name : nullptr, d.score, threshold, d.margin, minMargin, ms);
   }
 }
 
@@ -213,10 +213,9 @@ static void enrol() {
   // 1. Choose a slot.
   int slot = 0;
   while (true) {
-    char line[48];
-    const bool exists = vocab.find(slots[slot].id) >= 0;
-    snprintf(line, sizeof(line), "%s%s", slots[slot].name, exists ? " (re-enrol)" : "");
-    screen("Enrol which name?", line, slots[slot].id, TFT_PURPLE, "Back      Choose      Next");
+    bool taught[kSlotCount];
+    for (int i = 0; i < kSlotCount; i++) taught[i] = vocab.find(slots[i].id) >= 0;
+    ui::pickSlot(slots[slot].name, slot, kSlotCount, taught);
     while (true) {
       M5.update();
       if (M5.BtnA.wasPressed()) return homeScreen();
@@ -234,17 +233,17 @@ record:
   bool cancelled = false;
   // 2. Record the takes; 3. re-record any take that doesn't match the others.
   for (int k = 0; k < kEnrolTakes;) {
+    ui::takePrompt(name, k, kEnrolTakes);
+    if (!waitForButton(&cancelled)) break;
     char title[48];
     snprintf(title, sizeof(title), "Say \"%s\"", name);
     char line[48];
     snprintf(line, sizeof(line), "Take %d of %d", k + 1, kEnrolTakes);
-    screen(title, line, "press A, then speak", TFT_PURPLE, "Record               Cancel");
-    if (!waitForButton(&cancelled)) break;
-    screen("Listening...", title, line, TFT_DARKGREEN, "");
+    ui::listening(title, line);
     Timing t{};
     if (!recordClip(&t)) continue;
     if (peakLevel() < 0.01f) {
-      screen("Too quiet", "Speak a little louder", "press A to retry", TFT_MAROON, "Retry               Cancel");
+      ui::tooQuiet();
       if (!waitForButton(&cancelled)) break;
       continue;
     }
@@ -260,9 +259,7 @@ record:
       for (int i = 0; i < kEnrolTakes; i++) Serial.printf(" %.2f", consistency[i]);
       Serial.println();
       if (consistency[worst] < kMinTakeConsistency) {
-        char why[48];
-        snprintf(why, sizeof(why), "Take %d sounded different (%.2f)", worst + 1, consistency[worst]);
-        screen("One more time", why, "press A to redo it", TFT_MAROON, "Redo               Cancel");
+        ui::redoTake(worst + 1, consistency[worst]);
         if (!waitForButton(&cancelled)) break;
         // Move the last take into the bad one's place and record a new last take.
         memcpy(takes + worst * tv::kEmbeddingDim, takes + (kEnrolTakes - 1) * tv::kEmbeddingDim, sizeof(float) * tv::kEmbeddingDim);
@@ -278,48 +275,58 @@ record:
   float similarity = 0;
   const int close = vocab.closest(prototype, &similarity, slots[slot].id);
   if (close >= 0 && similarity >= kConfusableSimilarity) {
-    char line[48];
-    snprintf(line, sizeof(line), "Sounds like \"%s\" (%.2f)", vocab.at(close).name, similarity);
-    screen("Similar name", line, "A: save anyway  C: cancel", TFT_ORANGE, "Save               Cancel");
+    ui::similarName(vocab.at(close).name, similarity);
     if (!waitForButton(&cancelled)) return homeScreen();
   }
   if (vocab.put(slots[slot].id, name, prototype, kEnrolTakes) < 0) {
-    screen("Vocabulary full", "Delete a name first", "", TFT_MAROON);
+    ui::vocabularyFull();
     M5.delay(1500);
     return homeScreen();
   }
   saveVocabulary();
   Serial.printf("Enrolled %s as %s (%d names)\n", name, slots[slot].id, vocab.size());
-  screen("Saved", name, "Try it: press Listen", TFT_DARKGREEN);
+  ui::saved(name);
 }
 
 // ---------------------------------------------------------------------------
 // Manage
 
+// Waits for A, B or C; returns 0, 1 or 2.
+static int nextButton() {
+  while (true) {
+    M5.update();
+    if (M5.BtnA.wasPressed()) return 0;
+    if (M5.BtnB.wasPressed()) return 1;
+    if (M5.BtnC.wasPressed()) return 2;
+    M5.delay(10);
+  }
+}
+
 static void manage() {
-  if (vocab.size() == 0) return homeScreen();
+  if (vocab.size() == 0) {
+    ui::noWords();
+    M5.delay(1500);
+    return homeScreen();
+  }
   int i = 0;
   while (true) {
-    char line[48];
-    snprintf(line, sizeof(line), "%d/%d  %s", i + 1, vocab.size(), vocab.at(i).id);
-    screen(vocab.at(i).name, line, "", TFT_DARKCYAN, "Back      Delete      Next");
-    while (true) {
-      M5.update();
-      if (M5.BtnA.wasPressed()) return homeScreen();
-      if (M5.BtnC.wasPressed()) {
-        i = (i + 1) % vocab.size();
-        break;
-      }
-      if (M5.BtnB.wasPressed()) {
-        Serial.printf("Deleted %s (%s)\n", vocab.at(i).name, vocab.at(i).id);
-        vocab.remove(vocab.at(i).id);
-        saveVocabulary();
-        if (vocab.size() == 0) return homeScreen();
-        i %= vocab.size();
-        break;
-      }
-      M5.delay(10);
+    ui::Word words[tv::kMaxEntries];
+    ui::words(words, vocabWords(words), i);
+    const int b = nextButton();
+    if (b == 0) return homeScreen();
+    if (b == 2) i = (i + 1) % vocab.size();
+    if (b != 1) continue;
+    // Delete asks first; the confirm is on C, so pressing B twice can't delete by accident.
+    ui::confirmDelete(vocab.at(i).name);
+    int answer;
+    while ((answer = nextButton()) == 1) {
     }
+    if (answer == 0) continue;
+    Serial.printf("Deleted %s (%s)\n", vocab.at(i).name, vocab.at(i).id);
+    vocab.remove(vocab.at(i).id);
+    saveVocabulary();
+    if (vocab.size() == 0) return homeScreen();
+    i %= vocab.size();
   }
 }
 
@@ -363,7 +370,9 @@ static void bench() {
 // `rec`: record 1.5 s now and print the chosen 1 s window as base64 PCM (for collecting a Core2 test set).
 static void recordToSerial(const char* label) {
   static const char* b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  screen("Recording", label, "speak now", TFT_DARKGREEN, "");
+  char title[48];
+  snprintf(title, sizeof(title), "Say \"%s\"", label);
+  ui::listening(title, "Recording for the test set");
   Timing t{};
   if (!recordClip(&t)) return;
   const size_t start = tv::loudestWindowStart(recording, kRecordSamples);
@@ -388,7 +397,18 @@ static void handleCommand(String line) {
   const String cmd = space < 0 ? line : line.substring(0, space);
   const String arg = space < 0 ? String() : line.substring(space + 1);
   if (cmd == "help") {
-    Serial.println("commands: list | slots | name <1-8> <text> | delete <device_id> | threshold <x> | margin <x> | bench | mem | rec <label> | clear");
+    Serial.println("commands: list | slots | name <1-8> <text> | delete <device_id> | threshold <x> | margin <x> | bench | mem | rec <label> | clear | shot | ui <screen>");
+  } else if (cmd == "shot") {
+    ui::screenshot(Serial);
+  } else if (cmd == "ui") {
+    if (!arg.length() || arg == "home") {
+      homeScreen();
+      Serial.println("showing home");
+    } else if (ui::preview(arg.c_str())) {
+      Serial.printf("showing %s (sample data; press any button to go on)\n", arg.c_str());
+    } else {
+      Serial.printf("screens: home %s\n", ui::kPreviewNames);
+    }
   } else if (cmd == "list") {
     for (int i = 0; i < vocab.size(); i++) Serial.printf("  %s  %-24s %u takes\n", vocab.at(i).id, vocab.at(i).name, vocab.at(i).takes);
     Serial.printf("%d names; threshold %.3f, margin %.3f\n", vocab.size(), threshold, minMargin);
@@ -433,6 +453,7 @@ static void handleCommand(String line) {
 void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
+  ui::begin();
   Serial.begin(115200);
   // On the Core2 the speaker and microphone share a pin: only one can run.
   M5.Speaker.end();
@@ -442,7 +463,7 @@ void setup() {
   scratch = (tv::EncoderScratch*)heap_caps_malloc(sizeof(tv::EncoderScratch), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!scratch) scratch = (tv::EncoderScratch*)heap_caps_malloc(sizeof(tv::EncoderScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!recording || !scratch) {
-    screen("Out of memory", "", "", TFT_RED, "");
+    ui::outOfMemory();
     while (true) M5.delay(1000);
   }
   loadState();

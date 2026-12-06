@@ -1,6 +1,6 @@
 # Phase 2: tiny-voice on the M5Stack Core2
 
-Phase 1 proved on a Mac that the encoder recognises words it has never heard. Phase 2 puts the same encoder on the original ESP32 in the Core2. You enrol a name by saying it five times into the device's microphone, the name is stored in flash, and it is recognised by voice: no network, no retraining, no reflashing to add a word.
+Phase 1 proved on a Mac that the encoder recognises words it has never heard. Phase 2 puts the same encoder on the original ESP32 in the Core2. You enrol a name by saying it eight times into the device's microphone, the name is stored in flash, and it is recognised by voice: no network, no retraining, no reflashing to add a word.
 
 The roadmap is in [ARCHITECTURE.md](ARCHITECTURE.md); the encoder is explained in [ENCODER.md](ENCODER.md).
 
@@ -53,7 +53,8 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | ↳ `tv_matcher.*` | Prototype averaging, the threshold + margin decision, enrolment consistency check |
 | ↳ `tv_vocabulary.*` | Enrolled names with stable device IDs; versioned, checksummed storage blob |
 | ↳ `tv_model_data.*`, `tv_frontend_tables.cpp` | **Generated** by `npm run device:export`: weights and constants |
-| `firmware/src/main.cpp` | The Core2 app: screens, buttons, microphone, flash storage, serial commands |
+| `firmware/src/main.cpp` | The Core2 app: buttons, microphone, flash storage, serial commands |
+| `firmware/src/ui.cpp` | The screens: the playground's dark theme, drawn off-screen in PSRAM and shown in one go; sample previews and screenshots for checking them |
 | `firmware/test/host_test.cpp` + `golden_data.h` | The host test and its TypeScript-generated expected outputs |
 | `firmware/platformio.ini` | Build settings (note `-ffp-contract=off`, explained below) |
 | `src/device/engine.ts` | The reference engine in TypeScript (exact device arithmetic) |
@@ -63,6 +64,8 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | `src/device/takes.ts` | `npm run device:takes`: how many enrolment recordings to ask for, measured on real speakers with the int8 engine |
 | `src/playground/` | `npm run playground`: try the engine with your own voice in the browser. `core.ts` is the engine behind the page; the local server and the Hugging Face Space (`browser.ts`, `npm run space:build`) both run it, with bit-identical results |
 | `src/device/record.ts` | Records a test set through the Core2's microphone |
+| `src/device/screenshot.ts` | `npm run device:screenshot`: PNGs of the Core2's screen over USB (any screen, with sample data) |
+| `src/device/serial.ts` | The USB serial link both use (no native modules) |
 
 **`-ffp-contract=off`.** Compilers like to merge `a * b + c` into one fused instruction, which rounds once instead of twice. That is slightly *more* accurate, but different from TypeScript, and the encoder must match bit for bit. The flag turns the fusion off; on the ESP32 it costs nothing measurable.
 
@@ -116,13 +119,18 @@ Audio is processed in memory and never saved; taught words are stored as fingerp
 
 ## 5. Enrol "Jabba-dabba" and test it
 
-1. **[B] Enrol** → press **[C]** until the slot shows *Jabba-dabba* → **[B]** to choose.
-2. For each of the 8 takes: press **[A]**, then say "Jabba-dabba" normally within 1.5 s.
+![The Core2 screens: first start, home with taught words, listening, recognised, not sure, choosing a name, teaching takes, the word list, delete confirmation](images/core2-ui.png)
+
+The three labels at the bottom of the screen sit over the touch buttons **[A] [B] [C]**; tapping a label works too.
+
+1. **[B] Teach** → press **[C] Next** until the slot shows *Jabba-dabba* → **[B] Choose**.
+2. For each of the 8 takes: press **[A] Record**, then say "Jabba-dabba" normally within 1.5 s. The ring around the microphone grows with your voice, so you can see it hears you.
    - If one take sounds different from the others (consistency below 0.55), the device asks you to redo it.
    - If the new name sounds too much like an existing one (similarity ≥ 0.85), it warns you before saving.
 3. Enrol two or three more names the same way (e.g. *Tower fan*, *Coffee machine*).
-4. **[A] Listen** and say one of them. The screen shows the name, its score, the margin over the runner-up and the processing time. Saying something you never enrolled should give **Not sure**.
+4. **[A] Listen** and say one of them. The screen shows the name, its score against the threshold, the lead over the runner-up and the processing time. Saying something you never enrolled should give **Not sure**, with the closest word and which rule it failed.
 5. Power-cycle the Core2: the names are still there (stored in flash, checksummed).
+6. **[C] Words** lists the taught words; **[B] Delete** asks first (**[C]** deletes, **[A]** keeps).
 
 Serial commands (type `help`):
 
@@ -135,6 +143,7 @@ Serial commands (type `help`):
 | `bench` | Measures front-end and encoder time (per layer) on synthetic audio, plus memory |
 | `mem` | Free internal RAM and PSRAM |
 | `rec <label>` | Records 1.5 s and prints the audio (used by `npm run device:record`) |
+| `ui <screen>` / `shot` | Shows a screen with sample data (`ui list` names them; `ui home` goes back) / prints the screen for `npm run device:screenshot` |
 
 Every recognition also prints a JSON event, the format the home-automation app will consume:
 
@@ -169,7 +178,7 @@ The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is 
 | **Default decision rule** | Threshold **0.787**, margin 0.06, calibrated on *same-speaker dev* data. On the same-speaker *test* set (5 recordings): false accepts **4.6%** (target 5%; the global threshold from Phase 1 gave 12%), accepted 83.4%, wrong word **0.4%**. |
 | **Enrolment takes** (`npm run device:takes`) | Real people (Speech Commands: 19 people, 135 words said 9+ times; one word taught at a time; 10 random orders): the right word is accepted **83.1% / 86.0% / 88.0%** with 3 / 5 / 8 takes. Untaught words are accepted 0.9% of the time in all three, and enrolment asks to redo 5.2% / 2.8% / 2.0% of takes. The app asks for 8. |
 | **Model size** | 72,640 bytes of weights in flash: int8 convolution weights, int32 biases, float32 multipliers, int8 head. Activations: 2 × 32,000 bytes. |
-| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 666,295 bytes (10.2% of the app partition). Static RAM 75,688 bytes. |
+| **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 717,943 bytes (11.0% of the app partition), of which about 50 KB are the screen fonts. Static RAM 77,104 bytes; the screen canvas takes 150 KB of PSRAM at startup. |
 
 ### 7.2 Still to measure on the Core2
 

@@ -12,12 +12,12 @@
  * Your voice is personal data: recordings/ is git-ignored. Don't commit or
  * publish it without everyone's consent.
  */
-import { spawnSync } from "node:child_process";
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { encodeWav } from "../audio/wav.ts";
+import { connectCore2, findCore2Port, untilReady } from "./serial.ts";
 
 const DEFAULT_WORDS = [
   "jabba-dabba", "zorblax", "bedroom lights", "tower fan", "coffee machine", "kitchen", "desk lamp", "heater",
@@ -36,34 +36,12 @@ const { values } = parseArgs({
 if (!values.speaker) throw new Error('Pass --speaker <name> (used only as a folder name, e.g. "speaker1")');
 const words = values.words ? values.words.split(",").map((w) => w.trim()).filter(Boolean) : DEFAULT_WORDS;
 const reps = Number(values.reps);
-const port =
-  values.port ??
-  readdirSync("/dev")
-    .filter((d) => /^cu\.(usbserial|wchusbserial|SLAB_USBtoUART|usbmodem)/.test(d))
-    .map((d) => `/dev/${d}`)[0];
+const port = values.port ?? findCore2Port();
 if (!port) throw new Error("No Core2 serial port found. Plug it in via USB (and check the cable carries data), or pass --port.");
-
-// Raw 115200-baud serial without native npm modules: configure with stty, then use the device file.
-const stty = spawnSync("stty", ["-f", port, "115200", "raw", "-echo", "-hupcl"]);
-if (stty.status !== 0) throw new Error(`stty failed for ${port}: ${stty.stderr}`);
-const fd = openSync(port, "r+");
-const lines: string[] = [];
-let partial = "";
-let waiting: ((line: string) => void) | null = null;
-createReadStream("", { fd, autoClose: false }).on("data", (chunk) => {
-  partial += chunk.toString("latin1");
-  let nl: number;
-  while ((nl = partial.indexOf("\n")) >= 0) {
-    const line = partial.slice(0, nl).replace(/\r$/, "");
-    partial = partial.slice(nl + 1);
-    if (line.startsWith("AUDIO ") && waiting) {
-      const done = waiting;
-      waiting = null;
-      done(line);
-    } else if (line.trim()) lines.push(line);
-  }
-});
-const nextAudio = () => new Promise<string>((resolve) => (waiting = resolve));
+const serial = connectCore2(port); // raw 115200-baud serial without native npm modules (see serial.ts)
+if (!(await untilReady(serial))) throw new Error(`No answer from the Core2 on ${port}. Is the tiny-voice firmware running, and no serial monitor open?`);
+// 1.5 s of recording plus about 3 s to send the clip at 115200 baud.
+const nextAudio = () => serial.waitFor((l) => l.startsWith("AUDIO "), 15000);
 
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const speakerDir = path.join(values.out, values.speaker.replace(/[^\w-]/g, "_"));
@@ -79,7 +57,7 @@ outer: for (const word of words) {
     const answer = (await rl.question(`"${word}"  take ${r}/${reps}  [Enter] `)).trim().toLowerCase();
     if (answer === "q") break outer;
     if (answer === "s") break;
-    writeSync(fd, `rec ${word.replace(/\s+/g, "_")}\n`);
+    serial.send(`rec ${word.replace(/\s+/g, "_")}`);
     const line = await nextAudio();
     const [, , rate, data] = line.split(" ");
     const pcm = Buffer.from(data, "base64");
@@ -93,6 +71,6 @@ outer: for (const word of words) {
   }
 }
 rl.close();
-closeSync(fd);
+serial.close();
 console.log(`\nDone: ${saved} new clips in ${speakerDir}.`);
 process.exit(0);

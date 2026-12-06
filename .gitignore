@@ -37,4 +37,10 @@ firmware/**/build/
 firmware/test/.build/
 
 *.tmp
+*.log
 .DS_Store
+
+# Local tool and editor settings
+.claude/
+.vscode/
+.idea/

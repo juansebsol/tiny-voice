@@ -470,6 +470,32 @@ static void recordToSerial(const char* label) {
   homeScreen();
 }
 
+// `emb <label> [note]`: record 1.5 s exactly as Listen does, compute the fingerprint here on the Core2
+// and print it with the peak level and this clip's timings. No audio leaves the device.
+// npm run device:mic-test collects these to measure accuracy through the Core2's own microphone.
+static void embedToSerial(const String& arg) {
+  const int space = arg.indexOf(' ');
+  const String label = space < 0 ? arg : arg.substring(0, space);
+  const String note = space < 0 ? String("Microphone test") : arg.substring(space + 1);
+  String shown = label;
+  shown.replace('_', ' ');
+  char title[48];
+  snprintf(title, sizeof(title), "Say \"%s\"", shown.c_str());
+  ui::listening(title, note.c_str());
+  Timing t{};
+  if (!recordClip(&t)) {
+    Serial.println("EMB error: the microphone did not start");
+    return homeScreen();
+  }
+  ui::thinking();
+  float embedding[tv::kEmbeddingDim];
+  embedRecording(embedding, &t);
+  Serial.printf("EMB %s %.4f %.2f %.2f ", label.c_str(), peakLevel(), t.frontendUs / 1000.0f, t.encoderUs / 1000.0f);
+  for (int i = 0; i < tv::kEmbeddingDim; i++) Serial.printf(i ? ",%.6f" : "%.6f", embedding[i]);
+  Serial.println();
+  homeScreen();
+}
+
 static void handleCommand(String line) {
   line.trim();
   if (!line.length()) return;
@@ -477,7 +503,7 @@ static void handleCommand(String line) {
   const String cmd = space < 0 ? line : line.substring(0, space);
   const String arg = space < 0 ? String() : line.substring(space + 1);
   if (cmd == "help") {
-    Serial.println("commands: list | name <id> <new name> | delete <id> | clear | threshold <x> | margin <x> | bench | mem | rec <label> | shot | ui <screen>");
+    Serial.println("commands: list | name <id> <new name> | delete <id> | clear | threshold <x> | margin <x> | bench | mem | rec <label> | emb <label> [note] | shot | ui <screen>");
   } else if (cmd == "shot") {
     ui::screenshot(Serial);
   } else if (cmd == "ui") {
@@ -523,6 +549,8 @@ static void handleCommand(String line) {
     printMemory();
   } else if (cmd == "rec") {
     recordToSerial(arg.length() ? arg.c_str() : "clip");
+  } else if (cmd == "emb") {
+    embedToSerial(arg.length() ? arg : String("clip"));
   } else {
     Serial.println("unknown command; try: help");
   }

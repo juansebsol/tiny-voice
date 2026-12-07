@@ -13,7 +13,7 @@ How it works: a small neural network (about 64k weights, roughly 64 KB as int8) 
 | [docs/DEVICE.md](docs/DEVICE.md) | Phase 2: the encoder on the Core2. int8 engine, flashing, enrolling "Jabba-dabba", measuring |
 | [docs/TRAINING.md](docs/TRAINING.md) | The original fixed six-command classifier (Edge Impulse). Kept as a baseline. |
 
-**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Phase 2 (on the Core2) runs on the device: the C++ int8 engine matches TypeScript bit for bit, and recognising a word takes 227 ms on the Core2 (measured). Accuracy through the Core2's own microphone is next ([docs/DEVICE.md](docs/DEVICE.md)).
+**Status:** Phase 1 (the acoustic encoder, on a computer) has proven the core claim. Enrolling an unseen word from 5 recordings by the same person: 97% closed-set, 86% accepted with 0.6% wrong-word at a 5% false-accept rate, and no measurable loss as int8 in simulation. Known weak spots are background speech and other speakers. Results: [docs/ENCODER.md §7](docs/ENCODER.md#7-results). Phase 2 (on the Core2) runs on the device: the C++ int8 engine matches TypeScript bit for bit, and recognising a word takes 227 ms on the Core2 (measured). Through the Core2's own microphone (one speaker, 12 words, quiet room), the closest word was right 95.8% of the time; the default rule recognised 65.3%, said "not sure" to the rest but one, and accepted none of 30 untaught words. The threshold looks too cautious for this microphone, and more speakers are next ([docs/DEVICE.md §7](docs/DEVICE.md#7-results)).
 
 ## Try it with your own voice
 
@@ -70,7 +70,9 @@ npm run encoder:evaluate -- --run ge2e-64 --baselines
 | `npm run encoder:comparisons` / `encoder:compare` | Trains and evaluates the embedding-size (32/64/128) and loss (GE2E/triplet/softmax) comparisons at an equal budget / prints the side-by-side table |
 | `npm run device:export` | Builds the int8 model, measures exact device accuracy, writes the C++ model sources and golden test vectors |
 | `npm run device:test` | Compiles the C++ engine on the Mac and checks it bit for bit against TypeScript |
-| `npm run device:record` | Records a test set through the Core2 microphone over USB (git-ignored: it is your voice) |
+| `npm run device:mic-test` | Measures accuracy through the Core2's microphone: teach 12 words, then 102 blind prompts; the Core2 computes the fingerprints, no audio is kept (`-- --phase far`, `noise`, `guest` for more conditions) |
+| `npm run device:mic-score` | The results of that test: recognised, not sure, wrong word, untaught words accepted, other thresholds, time per word |
+| `npm run device:record` | Records WAV clips through the Core2 microphone over USB (git-ignored: it is your voice) |
 | `npm run device:screenshot` | PNGs of the Core2's screen over USB into `screenshots/` (git-ignored); `-- --all` captures every screen with sample data |
 | `npm run playground` | Local web page: teach and test words with your own voice, using the device engine (see above) |
 | `npm run space:build` / `space:serve` / `space:publish` | Builds the Hugging Face Space in `space/` (git-ignored): the playground page with the engine running in the browser, no server. Serves it at http://localhost:5181 / uploads it as a **private** Space (`<you>/tiny-voice`), token from `HF_TOKEN` only. |

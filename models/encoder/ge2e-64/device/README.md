@@ -24,7 +24,7 @@ A 66,048-weight int8 network that turns one second of speech into 64 numbers, a 
 
 It is built for the **M5Stack Core2** (original ESP32 at 240 MHz, no vector instructions). The weights take 72,640 bytes and one recognition costs about 4 million multiply-adds, which takes **227 ms on the Core2** (measured).
 
-> **Status: research preview.** The accuracy numbers below were measured on recorded speech on a computer, using the device's exact integer arithmetic. On the Core2 itself, speed and memory have been measured ([On the Core2](#on-the-core2-measured)). Accuracy through the Core2's own microphone has not been measured yet.
+> **Status: research preview.** The accuracy numbers below were measured on recorded speech on a computer, using the device's exact integer arithmetic. On the Core2 itself, speed, memory and accuracy through its own microphone have been measured, the accuracy for one speaker so far ([On the Core2](#on-the-core2-measured)).
 
 Code, firmware and training pipeline: [github.com/juansebsol/tiny-voice](https://github.com/juansebsol/tiny-voice)
 
@@ -60,11 +60,24 @@ M5Stack Core2 (original ESP32 at 240 MHz) running the firmware in `firmware/`. D
 
 | What | Result |
 |---|---|
-| Time per 1 s clip | **227 ms**: 40 ms from sound to spectrogram, 187 ms for the network (10 runs on a synthetic clip) |
+| Time per word | **227 ms**: 40 ms from sound to spectrogram, 187 ms for the network (10 runs on a synthetic clip). On 198 real recordings through the microphone: median 228 ms, slowest 230 ms |
 | RAM for recognition | 139,184 bytes: 64,000 network working memory (kept in internal RAM), 48,000 for the 1.5 s recording, 17,324 sound processing, 9,860 for 32 taught words. Counted from the compiled firmware; stack not included |
 | Flash | 72,640 bytes of weights; 83,776 with the sound-processing tables and engine code (symbol sizes in the compiled firmware) |
 | Internal RAM left free | 181,208 bytes with the demo app idle (lowest ever 162,912) |
-| Accuracy through the Core2's microphone | Not measured yet |
+| Accuracy through the Core2's microphone | One speaker, quiet room, 12 taught words, 72 blind tries plus 30 tries of untaught words. The closest word was right **95.8%** of the time. The default rule recognised **65.3%**, answered "not sure" 33.3%, chose the wrong word 1.4%, and accepted **none** of the untaught words. Below |
+
+### Through the Core2's microphone
+
+Every fingerprint in this test was computed on the Core2 from its own microphone (`npm run device:mic-test` in the repository, about 11 minutes per person; [details](https://github.com/juansebsol/tiny-voice/blob/main/docs/DEVICE.md#7-results)).
+
+| Threshold (margin 0.06) | Right word recognised | Wrong word | Untaught words accepted |
+|---|---|---|---|
+| 0.70 | 77.8% | 1.4% | 1 of 30 |
+| 0.75 | 72.2% | 1.4% | 0 of 30 |
+| **0.787 (default)** | **65.3%** | 1.4% | 0 of 30 |
+| 0.80 | 61.1% | 1.4% | 0 of 30 |
+
+The words separate well (the closest word was right in 69 of 72 tries), but the default threshold, calibrated on laptop and phone microphones, is cautious on the Core2's: no untaught word scored above 0.72, while 18 real tries scored below 0.787. "Turn on" and "turn off" caused most of the rest (fingerprints 0.89 alike: 5 close calls and the only wrong word). One speaker is too few to move the default, so it stays at 0.787 until more people run the test.
 
 ## How it works
 
@@ -165,7 +178,8 @@ The int8 model loses almost nothing against the float model: same-person accepta
 - **One word or short phrase, at most 1 second.** It doesn't spot words inside continuous speech.
 - **English training data.** Other languages are untested.
 - **Push-to-talk.** It hasn't been evaluated as an always-listening wake word, and it isn't designed for that.
-- **The Core2 microphone is untested.** The threshold was calibrated on other people's laptop and phone microphones.
+- **On the Core2's microphone, measured for one speaker only.** With the default rule a third of real tries came out "not sure" (no wrong answers apart from one "turn on" / "turn off" mix-up). Distance, noise and more speakers on the Core2 are still to measure.
+- **Names that differ only at the end** ("turn on" / "turn off") came out "not sure" or wrong in half of their tries on the Core2. Pick names that sound different throughout.
 - **Only run on the Core2 so far.** Other ESP32 chips are untested, and so are boards without PSRAM (the Core2 demo keeps its recording and its screen image there).
 
 ## Intended use

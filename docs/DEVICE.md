@@ -64,6 +64,7 @@ The ReLU is free: the output range starts at 0, so clamping at the zero point *i
 | `src/device/takes.ts` | `npm run device:takes`: how many enrolment recordings to ask for, measured on real speakers with the int8 engine |
 | `src/playground/` | `npm run playground`: try the engine with your own voice in the browser. `core.ts` is the engine behind the page; the local server and the Hugging Face Space (`browser.ts`, `npm run space:build`) both run it, with bit-identical results |
 | `src/device/record.ts` | Records a test set through the Core2's microphone |
+| `src/device/mic-test.ts`, `mic-score.ts`, `mic-bench.ts` | The Core2 microphone test: collecting it, scoring it, and the protocol and scoring rules |
 | `src/device/screenshot.ts` | `npm run device:screenshot`: PNGs of the Core2's screen over USB (any screen, with sample data) |
 | `src/device/serial.ts` | The USB serial link both use (no native modules) |
 
@@ -143,6 +144,7 @@ Serial commands (type `help`):
 | `bench` | Measures front-end and encoder time (per layer) on synthetic audio, plus memory |
 | `mem` | Free internal RAM and PSRAM |
 | `rec <label>` | Records 1.5 s and prints the audio (used by `npm run device:record`) |
+| `emb <label> [note]` | Records 1.5 s like Listen, computes the fingerprint on the Core2 and prints it with the level and timings; no audio leaves the device (used by `npm run device:mic-test`) |
 | `ui <screen>` / `shot` | Shows a screen with sample data (`ui list` names them; `ui home` goes back) / prints the screen for `npm run device:screenshot` |
 
 Every recognition also prints a JSON event, the format the home-automation app will consume:
@@ -159,13 +161,18 @@ Phase 2's done-when list asks for **measured** numbers, not estimates. On the de
 - `mem` → free internal RAM (and the minimum ever), the largest free block, free PSRAM.
 - The build output (`pio run -e core2`) → flash and static RAM use.
 
-Then record a test set through the Core2's own microphone (about 10 minutes per person). Each prompt: press Enter, say the word.
+Then measure accuracy through the Core2's own microphone (about 11 minutes per person). Each prompt: press Enter, say the word.
 
 ```bash
-npm run device:record -- --speaker speaker1
+npm run device:mic-test -- --speaker speaker1
+npm run device:mic-score -- --speaker speaker1
 ```
 
-The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is your voice). Evaluating them with the exact device arithmetic gives the first accuracy numbers on the real microphone.
+1. **Teach:** 12 words (two invented names, home-device names, and the hard pair "turn on" / "turn off"), 8 takes each, with the Core2's own rules: a too-quiet take is asked again, and the take least like the others is redone.
+2. **Use:** 102 prompts in random order: each taught word 6 times, mixed with 10 never-taught words 3 times each (two of them near misses: "bathroom lights", "chicken"). Nothing is recognised on screen, so the test is blind. `r` redoes the previous prompt (wrong word said, interrupted); `q` stops, and the next run carries on.
+3. **Optional:** `--phase far` (2 to 3 m away), `--phase noise` (TV or music playing), `--phase guest` (someone else says your taught words).
+
+The Core2 computes every fingerprint itself (`emb`), so only the 64 numbers, the level and the timings reach the Mac; no audio is kept. They go to `recordings/core2/speaker1/mic-test.jsonl` (git-ignored). The score uses the Core2's rule against all 12 words at once, and also shows other thresholds and fewer takes. `npm run device:record` still saves WAV clips for anyone who wants the audio.
 
 ## 7. Results
 
@@ -181,16 +188,29 @@ The clips land in `recordings/core2/speaker1/<word>/NN.wav` (git-ignored: it is 
 | **Firmware build** (`pio run -e core2`; Arduino core 3.3 / ESP-IDF 5, M5Unified 0.2.29) | Flash 729,719 bytes (11.1% of the app partition), of which about 50 KB are the screen fonts. Static RAM 76,848 bytes; the screen canvas takes 150 KB of PSRAM at startup. |
 | **Speed on the Core2** (`bench`: 10 runs of a synthetic 1 s clip, 240 MHz) | **227 ms per clip**, within the < 250 ms budget: front end 40.3 ms, encoder 186.7 ms (first layer 73.6 ms). Before the encoder's loops were reordered to work one output position at a time (same results bit for bit): 704.9 ms, of which 433.5 ms in the first layer. |
 | **Memory on the Core2** (`mem`, idle) | Internal RAM free 181,208 bytes (lowest ever 162,912, largest block 51,188); PSRAM free 3,988,340 bytes. The two 32,000-byte activation buffers are in internal RAM. |
+| **Speed on real speech** (`npm run device:mic-test`: 198 recordings through the microphone) | Median **228.1 ms** per word (front end 39.6 ms, encoder 188.3 ms), slowest 229.7 ms. |
+| **Accuracy through the Core2's microphone** (`npm run device:mic-test` / `device:mic-score`; one speaker, quiet room, about 50 cm; 12 words taught with 8 takes, then 72 blind tries mixed with 30 tries of 10 untaught words; every fingerprint computed on the Core2) | The closest word was the right one **95.8%** of the time (69/72). With the default rule: recognised **65.3%** (47/72; 95% interval 54–75%), "not sure" 33.3% (24), wrong word 1.4% (1: "turn on" taken for "turn off"). Untaught words accepted: **0 of 30** (0–11%). See below. |
+
+What the Core2 test shows (one speaker, so a first look, not a verdict):
+
+- **The default threshold is cautious on this microphone.** No untaught word scored above 0.72 (the closest: "bathroom lights", 0.72 against "desk lamp"), yet 18 of the 24 "not sure" answers were real words scoring below 0.787. With the same tries, threshold 0.75 recognises 72.2% with no untaught word accepted, and 0.70 recognises 77.8% with 1 of 30 accepted. On the laptop and phone data, 0.787 is the point where 5% of untaught words get through, so any lower default needs more Core2 speakers first.
+- **"Turn on" and "turn off" are too alike:** their fingerprints are 0.89 similar (the Core2 warns from 0.85), so 5 of their 12 tries were close calls ("not sure") and 1 went to the wrong word. Every other mix-up was a "not sure", never a wrong word.
+- **Scores fell during the six minutes of tries:** the mean score of the right word went from 0.86 in the first quarter to 0.79 in the last. Loudness doesn't explain it: the last quarter was exactly as loud as the teaching (median peak −16.7 dBFS both), the first quarter louder (−13.2). The cause isn't measured; a guess is that the way of saying the words loosened with repetition, which a prototype taught in one go doesn't cover. A session on another day would show how much real use drifts.
+- **Some words suffer more:** "Jabba-dabba" was recognised 1 of 6 times (median score 0.69) despite consistent takes; "coffee machine" and "television" 6 of 6.
+- **Fewer takes:** 3 / 5 / 8 teaching takes recognise 58.3% / 61.1% / 65.3%. Takes the Core2 would ask to redo: 3 of 99.
 
 ### 7.2 Still to measure on the Core2
 
-These need the device plugged in and a person speaking. **None of them has been measured yet**, and no number here should be read as one.
+These need the device plugged in and a person speaking. **Unchecked items have not been measured**, and no number here should be read as one.
 
 - [x] Latency per 1 s clip and memory: measured, see 7.1
+- [x] Accuracy on the Core2 microphone: one speaker, quiet room, see 7.1
+- [x] Real recordings: time per word on 198 recordings, see 7.1
+- [ ] More speakers through the Core2 microphone (`npm run device:mic-test`), then decide a Core2 threshold
+- [ ] Across the room and with a TV or music playing (`--phase far`, `--phase noise`)
+- [ ] Someone else saying your words on the Core2 (`--phase guest`)
 - [ ] The Jabba-dabba demo: enrol, recognise, reject an unenrolled word
 - [ ] Enrolments survive a power cycle (they survived restarts and repeated reflashing; unplugged power not yet tried)
-- [ ] Accuracy on the Core2 microphone (`npm run device:record`, then evaluation with the exact engine)
-- [ ] Real recordings through Listen: the JSON events print the time per word (`bench` uses a synthetic clip, and skipping zero inputs makes the time depend a little on the sound)
 
 ## 8. Known limits
 
@@ -198,4 +218,5 @@ These need the device plugged in and a person speaking. **None of them has been 
 - **One word or short phrase per command.** Action + name ("turn on Jabba-dabba") is Phase 3 (staged) and Phase 4 (one breath).
 - **Push-to-talk only;** no wake word (deliberately, to avoid false triggers).
 - **Up to 32 names** in this storage format (about 9 KB in flash). 100 names would use int8 prototypes or a larger NVS partition.
-- **The decision threshold** is calibrated on same-speaker dev data from other people's microphones. The Core2 test set will tell whether it needs adjusting for this microphone.
+- **The decision threshold** (0.787) is calibrated on same-speaker dev data from other people's laptop and phone microphones. On the Core2's microphone it is cautious: for one speaker, a third of real tries came out "not sure" while no untaught word came near it (7.1). Changing the default waits for more speakers; `threshold 0.75` over serial tries a lower one.
+- **Names that differ only at the end** ("turn on" / "turn off") are often "not sure". Pick names that sound different throughout; the Core2 warns when a new name is this close to a taught one.

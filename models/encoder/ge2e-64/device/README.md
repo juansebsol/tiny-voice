@@ -22,9 +22,9 @@ datasets:
 
 A 66,048-weight int8 network that turns one second of speech into 64 numbers, a "fingerprint" of the word. Say a new word 8 times and its fingerprint is stored. After that, the device recognises the word, or answers "not sure" for words it wasn't taught. There is no internet, no retraining and no reflashing. The network's weights never change on the device.
 
-It is built for the **M5Stack Core2** (original ESP32 at 240 MHz, no vector instructions). The weights take 72,640 bytes and one recognition costs about 4 million multiply-adds.
+It is built for the **M5Stack Core2** (original ESP32 at 240 MHz, no vector instructions). The weights take 72,640 bytes and one recognition costs about 4 million multiply-adds, which takes **227 ms on the Core2** (measured).
 
-> **Status: research preview.** Every number below was measured on recorded speech on a computer, using the device's exact integer arithmetic. Nothing has been measured on the Core2 itself yet: not its speed, its memory use at run time, or accuracy with its microphone.
+> **Status: research preview.** The accuracy numbers below were measured on recorded speech on a computer, using the device's exact integer arithmetic. On the Core2 itself, speed and memory have been measured ([On the Core2](#on-the-core2-measured)). Accuracy through the Core2's own microphone has not been measured yet.
 
 Code, firmware and training pipeline: [github.com/juansebsol/tiny-voice](https://github.com/juansebsol/tiny-voice)
 
@@ -49,10 +49,22 @@ The model knows **no words out of the box**. It has learned what makes two recor
 ## How to use it
 
 - **On a Mac, with your own voice:** clone the repository, run `npm install`, then `npm run playground` and open http://localhost:5180. The page teaches and tests words through the microphone with the same int8 arithmetic as the Core2. It shows every step: the sound, the spectrogram, the 64 numbers and the comparison.
-- **On an M5Stack Core2:** the firmware in `firmware/` (PlatformIO) has the model compiled in. See [docs/DEVICE.md](https://github.com/juansebsol/tiny-voice/blob/main/docs/DEVICE.md).
+- **On an M5Stack Core2:** the firmware in `firmware/` (PlatformIO) has the model compiled in. You type a name for each word on the touchscreen and teach it with 8 takes; it holds up to 32 words. See [docs/DEVICE.md](https://github.com/juansebsol/tiny-voice/blob/main/docs/DEVICE.md).
 - **In your own code:** the audio front end has to match **exactly**, or the fingerprints are meaningless. There are two reference implementations that agree bit for bit on the encoder:
   - TypeScript: [`src/features/logmel.ts`](https://github.com/juansebsol/tiny-voice/blob/main/src/features/logmel.ts) and [`src/device/engine.ts`](https://github.com/juansebsol/tiny-voice/blob/main/src/device/engine.ts)
   - C++ (no dependencies): [`firmware/lib/tiny_voice/src/`](https://github.com/juansebsol/tiny-voice/tree/main/firmware/lib/tiny_voice/src)
+
+## On the Core2 (measured)
+
+M5Stack Core2 (original ESP32 at 240 MHz) running the firmware in `firmware/`. Details and method: [docs/DEVICE.md, section 7](https://github.com/juansebsol/tiny-voice/blob/main/docs/DEVICE.md#7-results).
+
+| What | Result |
+|---|---|
+| Time per 1 s clip | **227 ms**: 40 ms from sound to spectrogram, 187 ms for the network (10 runs on a synthetic clip) |
+| RAM for recognition | 139,184 bytes: 64,000 network working memory (kept in internal RAM), 48,000 for the 1.5 s recording, 17,324 sound processing, 9,860 for 32 taught words. Counted from the compiled firmware; stack not included |
+| Flash | 72,640 bytes of weights; 83,776 with the sound-processing tables and engine code (symbol sizes in the compiled firmware) |
+| Internal RAM left free | 181,208 bytes with the demo app idle (lowest ever 162,912) |
+| Accuracy through the Core2's microphone | Not measured yet |
 
 ## How it works
 
@@ -154,6 +166,7 @@ The int8 model loses almost nothing against the float model: same-person accepta
 - **English training data.** Other languages are untested.
 - **Push-to-talk.** It hasn't been evaluated as an always-listening wake word, and it isn't designed for that.
 - **The Core2 microphone is untested.** The threshold was calibrated on other people's laptop and phone microphones.
+- **Only run on the Core2 so far.** Other ESP32 chips are untested, and so are boards without PSRAM (the Core2 demo keeps its recording and its screen image there).
 
 ## Intended use
 
